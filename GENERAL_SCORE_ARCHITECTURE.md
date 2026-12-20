@@ -16,7 +16,7 @@ General Score is an interactive score editor and an open music representation. T
 | `jianpu.ts` | Jianpu tonic, degree, accidental, and octave projection |
 | `staff.ts` | Clef-relative staff steps and key-signature accidentals |
 | `operations.ts` | Immutable pitch, fingering, instrument, string, and notation operations |
-| `editing.ts` | Immutable v1 event editing: rest filling, notehead deletion, chord tones, duration changes, event splitting |
+| `editing.ts` | Immutable v1 event editing plus part/voice structure operations |
 | `validate.ts` | Canonical score invariants and cross-reference validation |
 | `musicxml.ts` | Explicitly limited MusicXML import/export adapter |
 | `alphatex.ts` | alphaTab display projection for staff, numbered notation, and TAB |
@@ -24,7 +24,7 @@ General Score is an interactive score editor and an open music representation. T
 | `history.ts` | Bounded UI-independent undo/redo plus success-only operation dispatch |
 | `projections.ts` | Read-only staff, jianpu, and TAB projections from the same canonical events |
 | `src/components/alphatab-view.tsx` | Browser-only alphaTab lifecycle, rendering, and playback controls |
-| `src/routes/index.tsx` | First editor workspace: document IO, views, note inspector, and string configuration |
+| `src/routes/index.tsx` | First editor workspace: document IO, part/voice management, notation views, note inspector, and string configuration |
 
 `src/gs/index.ts` is the public music-core entry point. No renderer types should enter this layer.
 
@@ -40,7 +40,7 @@ General Score is an interactive score editor and an open music representation. T
 
 ## Current interchange boundary
 
-The current MusicXML adapter accepts `score-partwise` with one sequential voice and one staff per part. It rejects `backup`/`forward`, multiple voices/staves, grace notes, unpitched notes, invalid durations, unsupported time/key/clef structures, and mid-score tuning changes that this IR cannot represent. It preserves string/fret assignments only when they resolve to a configured string and reproduce the note's sounding pitch.
+The current MusicXML adapter accepts `score-partwise` with one sequential voice and one staff per part. This is an importer limitation, not a general v1 model limitation: the v1 model and alphaTex projection can now represent multiple independent sequential voices per part. The importer still rejects `backup`/`forward`, multiple voices/staves, grace notes, unpitched notes, invalid durations, unsupported time/key/clef structures, and mid-score tuning changes that this IR cannot represent. It preserves string/fret assignments only when they resolve to a configured string and reproduce the note's sounding pitch.
 
 MusicXML is not yet a complete interchange implementation. MXL ZIP containers, MIDI, Guitar Pro, MusicXML ties/tuplets/lyrics/dynamics/tempo, and multi-staff layouts remain future adapters or model work. The importer now has a real Finale 27 regression fixture for the public-domain *Echigo-Jishi* transcription; tests verify its 47-measure sequential event semantics, explicit lyric/direction loss reporting, and semantic export/import round trip.
 
@@ -54,7 +54,7 @@ The long-term product target is desktop-first with future Web reuse. The current
 
 ## Current UI boundary
 
-The first browser workspace supports opening/exporting GS v1 JSON, selecting parts, switching staff/Jianpu/TAB projections, playback through alphaTab, changing note pitch by semitone, selecting alternate TAB positions, editing each string tuning/fret count, adding/removing/reordering strings, and bounded undo/redo. Basic v1 event editing can fill a selected rest, delete a notehead (turning the last notehead into a rest), add a chord tone, change a note duration by consuming or creating adjacent rests, and split a renderable event into equal-duration attacks. This remains an early single-voice authoring surface, not a complete engraving editor: free-position insertion, arbitrary onset movement, general voice/staff editing, ties/tuplets, grace notes, page layout controls, keyboard note entry, and rich selection tools are not implemented.
+The first browser workspace supports opening/exporting GS v1 JSON, selecting/adding/removing/renaming parts, switching staff/Jianpu/TAB projections, playback through alphaTab, changing note pitch by semitone, selecting alternate TAB positions, editing each string tuning/fret count, adding/removing/reordering strings, and bounded undo/redo. Basic event editing can fill a selected rest, delete a notehead (turning the last notehead into a rest), add a chord tone, change a note duration by consuming or creating adjacent rests, and split a renderable event into equal-duration attacks. A part can have multiple independent voices; the UI exposes one voice at a time and can add or remove a voice across all measures. New voices start as full-measure rests. In v1, voice identity across measures is positional by array index because the data format does not define persistent voice IDs; validation requires a consistent voice count in all measures, and each voice must fill its measure exactly. Part templates currently use fretted-string instruments. This remains an early editor, not a complete engraving editor: free-position insertion, arbitrary onset movement, explicit staff identity, ties/tuplets, grace notes, page layout controls, keyboard note entry, and rich selection tools are not implemented.
 
 ## Next milestones
 
@@ -65,3 +65,16 @@ The first browser workspace supports opening/exporting GS v1 JSON, selecting par
 5. Implement the synchronized editor and command-based UI over the core operations/history.
 6. Add MXL, MIDI, and Guitar Pro adapters with explicit loss reports.
 7. Evaluate desktop packaging after the Web editor architecture is stable.
+
+## v1 part and voice operations
+
+v1 can add, remove, and rename a `Part`. A new part copies the selected reference part's measure key/meter map and starts with one voice containing a full-measure rest in every measure. The current instrument model is a `StringInstrument`, so built-in part presets are guitar, bass, and re-entrant ukulele; this does not yet represent piano, winds, percussion, or multi-staff instruments.
+
+v1 can add/remove a voice at a given array index across every measure in a part. New voices begin as one full-measure rest per bar. Voice count must remain constant across a part's measures, and every voice must fill each measure exactly. Because voice records are nested inside measures and do not carry a persistent cross-measure identity, the same array index is the correspondence mechanism. This is a deliberately bounded v1 editing capability, not the final staff/voice identity model proposed in `GENERAL_SCORE_TIMELINE_RFC.md`.
+
+## Open-source design references
+
+- [Escala](https://github.com/gallegretti/escala) (MIT): reference for separating selection state from editor actions and for batching undoable operations.
+- [VexFlow](https://github.com/vexflow/vexflow) (MIT): reference for the distinction between a staff and its independent voices, and for organizing multiple voices on one staff.
+
+No code from these projects is vendored by this milestone, and neither project becomes the canonical score model. The alphaTab renderer remains a projection over General Score's own model. Third-party package licenses remain independent of the repository's MIT license.
