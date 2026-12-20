@@ -24,7 +24,8 @@ import {
 } from "lucide-react";
 import { AlphaTabView } from "@/components/alphatab-view";
 import { addString, findNote, listCandidates, moveFingering, moveString, removeString, setMeta, setPitch, updateString, type OpResult } from "@/gs/operations";
-import { addChordTone, addNoteToRest, findEvent, removeNote, setEventDuration, splitEvent } from "@/gs/editing";
+import { addChordTone, addNoteToRest, addPart, addVoice, findEvent, removeNote, removePart, removeVoice, renamePart, setEventDuration, splitEvent } from "@/gs/editing";
+import { bassStandard, guitarStandard, ukuleleReentrant } from "@/gs/instrument";
 import { rat } from "@/gs/rational";
 import { createDemoScore } from "@/gs/demo";
 import { exportAlphaTex, type AlphaTexView } from "@/gs/alphatex";
@@ -42,6 +43,9 @@ function Home() {
   const [history, setHistory] = useState(() => createScoreHistory(createDemoScore(), 120));
   const score = history.present;
   const [activePartId, setActivePartId] = useState(score.parts[0]?.id ?? "");
+  const [activeVoiceIndex, setActiveVoiceIndex] = useState(0);
+  const [newPartKind, setNewPartKind] = useState<"guitar" | "bass" | "ukulele">("guitar");
+  const [partNameDraft, setPartNameDraft] = useState(score.parts[0]?.name ?? "");
   const part = score.parts.find((item) => item.id === activePartId) ?? score.parts[0];
   const [view, setView] = useState<AlphaTexView>("all");
   const [selectedNoteId, setSelectedNoteId] = useState("note-1-1");
@@ -57,6 +61,10 @@ function Home() {
   useEffect(() => {
     setTitleDraft(score.title);
   }, [score.title]);
+
+  useEffect(() => {
+    setPartNameDraft(part?.name ?? "");
+  }, [part?.id, part?.name]);
 
   const alphaTex = useMemo(() => exportAlphaTex(score, view), [score, view]);
   const orderedStrings = useMemo(
@@ -97,6 +105,72 @@ function Home() {
     setHistory(result.history);
     setNotice(result.audit.summary);
     return result.history.present;
+  }
+
+  function focusVoice(targetPart: typeof part, voiceIndex: number) {
+    if (!targetPart) return;
+    setActiveVoiceIndex(voiceIndex);
+    const events = targetPart.measures[0]?.voices[voiceIndex]?.events ?? [];
+    const firstNoteEvent = events.find((event) => event.kind === "notes");
+    if (firstNoteEvent?.kind === "notes" && firstNoteEvent.notes[0]) {
+      setSelectedNoteId(firstNoteEvent.notes[0].id);
+      setSelectedRestEventId("");
+      return;
+    }
+    const firstRest = events.find((event) => event.kind === "rest");
+    setSelectedNoteId("");
+    setSelectedRestEventId(firstRest?.kind === "rest" ? firstRest.id : "");
+  }
+
+  function handleAddPart() {
+    const instrument = newPartKind === "bass"
+      ? bassStandard()
+      : newPartKind === "ukulele"
+        ? ukuleleReentrant()
+        : guitarStandard();
+    const clef = newPartKind === "bass" ? { sign: "F" as const, line: 4 } : { sign: "G" as const, line: 2 };
+    const updated = applyOperation((current) => addPart(current, {
+      instrument,
+      name: instrument.name,
+      sourcePartId: part?.id,
+      clef,
+    }));
+    if (!updated) return;
+    const nextPart = updated.parts[updated.parts.length - 1];
+    setActivePartId(nextPart.id);
+    focusVoice(nextPart, 0);
+  }
+
+  function handleRemovePart() {
+    if (!part) return;
+    const partIndex = score.parts.findIndex((item) => item.id === part.id);
+    const updated = applyOperation((current) => removePart(current, part.id));
+    if (!updated) return;
+    const nextPart = updated.parts[Math.max(0, partIndex - 1)];
+    setActivePartId(nextPart.id);
+    focusVoice(nextPart, 0);
+  }
+
+  function handleAddVoice() {
+    if (!part) return;
+    const nextVoiceIndex = part.measures[0]?.voices.length ?? 0;
+    const updated = applyOperation((current) => addVoice(current, part.id));
+    if (!updated) return;
+    const nextPart = updated.parts.find((item) => item.id === part.id);
+    if (nextPart) focusVoice(nextPart, nextVoiceIndex);
+  }
+
+  function handleRemoveVoice() {
+    if (!part) return;
+    const updated = applyOperation((current) => removeVoice(current, part.id, activeVoiceIndex));
+    if (!updated) return;
+    const nextPart = updated.parts.find((item) => item.id === part.id);
+    if (nextPart) focusVoice(nextPart, Math.min(activeVoiceIndex, (nextPart.measures[0]?.voices.length ?? 1) - 1));
+  }
+
+  function commitPartName() {
+    if (!part || partNameDraft.trim() === part.name) return;
+    applyOperation((current) => renamePart(current, part.id, partNameDraft));
   }
 
   function updateTitle() {
@@ -215,10 +289,7 @@ function Home() {
       setHistory(createScoreHistory(parsed.score, 120));
       setSelectedRestEventId("");
       setActivePartId(parsed.score.parts[0]?.id ?? "");
-      const firstNote = parsed.score.parts[0]?.measures[0]?.voices[0]?.events.find(
-        (item) => item.kind === "notes",
-      );
-      if (firstNote?.kind === "notes") setSelectedNoteId(firstNote.notes[0]?.id ?? "");
+      if (parsed.score.parts[0]) focusVoice(parsed.score.parts[0], 0);
       setNotice("Opened General Score v" + parsed.version + " document.");
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Could not open this document.");
@@ -367,8 +438,7 @@ function Home() {
                 onClick={() => {
                   setActivePartId(scorePart.id);
                   setSelectedRestEventId("");
-                  const first = scorePart.measures[0]?.voices[0]?.events.find((item) => item.kind === "notes");
-                  if (first?.kind === "notes") setSelectedNoteId(first.notes[0]?.id ?? "");
+                  focusVoice(scorePart, 0);
                 }}
               >
                 <span className="part-index">{String(index + 1).padStart(2, "0")}</span>
@@ -377,10 +447,21 @@ function Home() {
                 <span className="part-state" />
               </button>
             ))}
-            <button type="button" className="add-part-button" onClick={() => setNotice("Additional parts are the next editor milestone.")}>
-              <Plus size={14} />
-              Add part
-            </button>
+            <div className="part-add-controls">
+              <select
+                className="part-add-select"
+                aria-label="New instrument type"
+                value={newPartKind}
+                onChange={(event) => setNewPartKind(event.currentTarget.value as "guitar" | "bass" | "ukulele")}
+              >
+                <option value="guitar">Guitar</option>
+                <option value="bass">Bass</option>
+                <option value="ukulele">Ukulele</option>
+              </select>
+              <button type="button" className="add-part-button" onClick={handleAddPart}>
+                <Plus size={14} /> Add part
+              </button>
+            </div>
           </div>
 
           <div className="rail-section rail-navigation">
@@ -478,48 +559,73 @@ function Home() {
           <div className="note-lane">
             <div className="note-lane-heading">
               <div>
-                <span className="section-kicker">NOTE EVENTS</span>
-                <strong>Canonical note sequence</strong>
+                <span className="section-kicker">VOICE {activeVoiceIndex + 1} / NOTE EVENTS</span>
+                <strong>Independent rhythmic stream</strong>
               </div>
-              <span className="note-lane-caption">Select a note to inspect its pitch and fingering</span>
+              <div className="voice-controls">
+                <select
+                  className="voice-select"
+                  aria-label="Active voice"
+                  value={activeVoiceIndex}
+                  onChange={(event) => focusVoice(part, Number(event.currentTarget.value))}
+                >
+                  {part.measures[0]?.voices.map((_, index) => (
+                    <option key={index} value={index}>Voice {index + 1}</option>
+                  ))}
+                </select>
+                <button type="button" className="voice-action" onClick={handleAddVoice}>
+                  <Plus size={12} /> Add voice
+                </button>
+                <button
+                  type="button"
+                  className="voice-action danger"
+                  disabled={(part.measures[0]?.voices.length ?? 1) <= 1}
+                  onClick={handleRemoveVoice}
+                >
+                  <Trash2 size={12} /> Remove
+                </button>
+              </div>
             </div>
             <div className="note-lane-scroll">
-              {part.measures.map((measure, measureIndex) => (
-                <div className="measure-lane" key={measure.id}>
-                  <span className="measure-label">BAR {String(measureIndex + 1).padStart(2, "0")}</span>
-                  <div className="measure-note-buttons">
-                    {measure.voices.flatMap((voice) => voice.events.flatMap((event) =>
-                      event.kind === "notes" ? event.notes.map((note) => (
-                        <button
-                          type="button"
-                          key={note.id}
-                          className={"note-chip" + (selectedNoteId === note.id ? " selected" : "")}
-                          onClick={() => {
-                            setSelectedNoteId(note.id);
-                            setSelectedRestEventId("");
-                          }}
-                        >
-                          <span>{formatPitch(note.pitch)}</span>
-                          <small>{note.fingering ? note.fingering.fret + "fr" : "—"}</small>
-                        </button>
-                      )) : [
-                        <button
-                          type="button"
-                          key={event.id}
-                          className={"note-chip" + (selectedRestEventId === event.id ? " selected" : "")}
-                          onClick={() => {
-                            setSelectedNoteId("");
-                            setSelectedRestEventId(event.id);
-                          }}
-                        >
-                          <span>Rest</span>
-                          <small>{event.duration.num}/{event.duration.den}</small>
-                        </button>
-                      ],
-                    ))}
+              {part.measures.map((measure, measureIndex) => {
+                const voice = measure.voices[activeVoiceIndex];
+                return (
+                  <div className="measure-lane" key={measure.id}>
+                    <span className="measure-label">BAR {String(measureIndex + 1).padStart(2, "0")}</span>
+                    <div className="measure-note-buttons">
+                      {voice?.events.flatMap((event) =>
+                        event.kind === "notes" ? event.notes.map((note) => (
+                          <button
+                            type="button"
+                            key={note.id}
+                            className={"note-chip" + (selectedNoteId === note.id ? " selected" : "")}
+                            onClick={() => {
+                              setSelectedNoteId(note.id);
+                              setSelectedRestEventId("");
+                            }}
+                          >
+                            <span>{formatPitch(note.pitch)}</span>
+                            <small>{note.fingering ? note.fingering.fret + "fr" : "—"}</small>
+                          </button>
+                        )) : [
+                          <button
+                            type="button"
+                            key={event.id}
+                            className={"note-chip" + (selectedRestEventId === event.id ? " selected" : "")}
+                            onClick={() => {
+                              setSelectedNoteId("");
+                              setSelectedRestEventId(event.id);
+                            }}
+                          >
+                            <span>Rest</span>
+                            <small>{event.duration.num}/{event.duration.den}</small>
+                          </button>
+                        ],
+                      )}
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
 
@@ -547,6 +653,15 @@ function Home() {
               <div className="inspector-icon"><Guitar size={16} /></div>
               <div><strong>{part.instrument.name}</strong><span>Configurable fretted instrument</span></div>
             </div>
+            <label className="section-kicker part-name-label" htmlFor="part-name">PART NAME</label>
+            <input
+              id="part-name"
+              className="string-pitch-input part-name-input"
+              value={partNameDraft}
+              onChange={(event) => setPartNameDraft(event.currentTarget.value)}
+              onBlur={commitPartName}
+              onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }}
+            />
             <div className="instrument-meta">
               <span><b>{part.instrument.strings.length}</b> strings</span>
               <span><b>12-TET</b> temperament</span>
@@ -603,6 +718,9 @@ function Home() {
               <Plus size={14} /> Add string
             </button>
             <p className="inspector-footnote">Fret 0 is open string. Each fret raises pitch by one semitone.</p>
+            <button type="button" className="remove-part-button" disabled={score.parts.length <= 1} onClick={handleRemovePart}>
+              <Trash2 size={13} /> Remove this part
+            </button>
           </section>
 
           <section className="inspector-section note-inspector-section">
