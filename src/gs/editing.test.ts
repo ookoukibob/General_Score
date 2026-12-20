@@ -91,12 +91,16 @@ test("adding a note into a rest consumes only the requested duration", () => {
   if (!shortened.ok) return;
   const rest = shortened.score.parts[0].measures[0].voices[0].events[1];
   assert.equal(rest.kind, "rest");
-  const added = addNoteToRest(shortened.score, rest.id, parsePitch("G4"));
+  const added = addNoteToRest(shortened.score, rest.id, parsePitch("G4"), rat(1, 16));
   assert.equal(added.ok, true);
   if (!added.ok) return;
   const inserted = findEvent(added.score, rest.id);
   assert.ok(inserted);
   assert.equal(inserted?.event.kind, "notes");
+  const events = added.score.parts[0].measures[0].voices[0].events;
+  assert.deepEqual(events[1].duration, rat(1, 16));
+  assert.equal(events[2].kind, "rest");
+  assert.deepEqual(events[2].duration, rat(1, 16));
   assert.deepEqual(validateScore(added.score), []);
 });
 
@@ -122,4 +126,21 @@ test("adding a chord tone adds a notehead to the same rhythmic event", () => {
   assert.equal(updated?.event.kind, "notes");
   if (updated?.event.kind === "notes") assert.equal(updated.event.notes.length, 2);
   assert.deepEqual(validateScore(result.score), []);
+});
+
+
+test("deleting one chord tone preserves the remaining notehead and event duration", () => {
+  const score = createDemoScore();
+  const event = firstEvent(score);
+  const chord = addChordTone(score, event.id, parsePitch("G4"));
+  assert.equal(chord.ok, true);
+  if (!chord.ok) return;
+  const removed = removeNote(chord.score, firstNoteId(score));
+  assert.equal(removed.ok, true);
+  if (!removed.ok) return;
+  const remaining = findEvent(removed.score, event.id)?.event;
+  assert.equal(remaining?.kind, "notes");
+  if (remaining?.kind === "notes") assert.equal(remaining.notes.length, 1);
+  assert.deepEqual(remaining?.duration, event.duration);
+  assert.deepEqual(validateScore(removed.score), []);
 });
