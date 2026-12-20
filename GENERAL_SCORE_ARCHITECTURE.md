@@ -60,7 +60,7 @@ The first browser workspace supports opening/exporting GS v1 JSON, selecting/add
 
 1. [x] Run the core CI gates and resolve failures.
 2. [x] Add an external Finale 27 MusicXML fixture and semantic round-trip assertions.
-3. [ ] Design the event timeline needed for multiple voices, ties, tuplets, grace notes, and tempo/dynamics.
+3. [ ] Design the v2 event timeline and stable Staff/Voice identities needed for same-voice overlaps, intentional gaps/pickups, ties, tuplets, grace notes, and tempo/dynamics.
 4. Build an alphaTab adapter spike and verify the three notation projections against the canonical score.
 5. Implement the synchronized editor and command-based UI over the core operations/history.
 6. Add MXL, MIDI, and Guitar Pro adapters with explicit loss reports.
