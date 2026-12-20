@@ -17,10 +17,13 @@ General Score (GS) is an early-stage interactive score editor and open music-rep
 - Versioned General Score v1 JSON codec.
 - Limited MusicXML `score-partwise` import/export with explicit rejection and loss reporting.
 - Bounded score history with success-only operation dispatch.
+- Foundational v1 editing: fill all or part of an existing rest with a note, delete noteheads, add chord tones, adjust note duration against adjacent rests, and split events into equal-duration attacks.
+- Part and voice editing: create the first part from an empty score, add/remove/rename parts, add/remove independent voices across all measures, and initialize new parts/voices with valid full-measure rests.
+- Keyboard note input: toggle input mode, enter/repitch notes with A–G, add chord tones with Shift+A–G, choose binary note values with 1–7, apply accidentals, and navigate a voice chronologically.
 
 ## Project status
 
-This is an early editor prototype, not a finished notation editor. It does not yet provide arbitrary note insertion/deletion, advanced rhythmic editing, MIDI/Guitar Pro/MXL import, ZIP asset bundles, or desktop packaging. MusicXML support is deliberately limited; see [GENERAL_SCORE_ARCHITECTURE.md](GENERAL_SCORE_ARCHITECTURE.md) and [GENERAL_SCORE_FORMAT.md](GENERAL_SCORE_FORMAT.md).
+This is an early editor prototype, not a finished notation editor. Keyboard note entry is available as a first editing mode, but insertion is still constrained to existing rests; partial note insertion leaves the unused duration as a rest, and duration increases consume only contiguous following rests; split segments are separate attacks and do not imply ties. v1 stores voices inside each measure, so their array index—not a persistent voice ID—defines correspondence across measures; every voice must fill every measure. Part templates currently use fretted-string instruments. Free-position insertion, arbitrary rhythmic reflow, explicit staff identity, ties/tuplets, grace notes, MIDI/Guitar Pro/MXL import, ZIP asset bundles, and desktop packaging remain future work. MusicXML import remains limited to one sequential voice. See [GENERAL_SCORE_ARCHITECTURE.md](GENERAL_SCORE_ARCHITECTURE.md) and [GENERAL_SCORE_FORMAT.md](GENERAL_SCORE_FORMAT.md).
 
 ## Development
 

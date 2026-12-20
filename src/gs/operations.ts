@@ -30,7 +30,19 @@ export type RejectReason =
   | { code: "locked-string-cannot-sound"; neededFret: number; fretCount: number }
   | { code: "not-enharmonic" }
   | { code: "invalid-fret-count"; fretCount: number }
-  | { code: "invalid-fret"; fret: number };
+  | { code: "invalid-fret"; fret: number }
+  | { code: "unknown-event" }
+  | { code: "not-rest" }
+  | { code: "not-note-event" }
+  | { code: "invalid-subdivision"; divisions: number }
+  | { code: "invalid-duration" }
+  | { code: "insufficient-rest"; needed: string; available: string }
+  | { code: "empty-part-name" }
+  | { code: "last-part" }
+  | { code: "last-voice" }
+  | { code: "unknown-voice"; voiceIndex: number }
+  | { code: "empty-part" }
+  | { code: "inconsistent-voice-count" };
 
 export type Audit = {
   op: string;
@@ -96,6 +108,30 @@ export function describeReject(reason: RejectReason): string {
       return `品数必须是非负整数，收到：${reason.fretCount}。`;
     case "invalid-fret":
       return `品位必须是非负整数，收到：${reason.fret}。`;
+    case "unknown-event":
+      return "找不到这个节奏事件。";
+    case "not-rest":
+      return "当前事件不是休止符。";
+    case "not-note-event":
+      return "当前事件不是可编辑的音符事件。";
+    case "invalid-subdivision":
+      return "拆分次数必须是 2 到 16 之间的整数。";
+    case "invalid-duration":
+      return "时值必须是安全范围内规范化的正有理数。";
+    case "insufficient-rest":
+      return `后方休止符不足：需要 ${reason.needed}，可用 ${reason.available}。`;
+    case "empty-part-name":
+      return "声部名称不能为空。";
+    case "last-part":
+      return "乐谱至少需要保留一个声部。";
+    case "last-voice":
+      return "每个乐器至少需要保留一个声部。";
+    case "unknown-voice":
+      return "找不到这个声部。";
+    case "empty-part":
+      return "该乐器还没有小节，无法创建完整声部。";
+    case "inconsistent-voice-count":
+      return "各小节的声部数量不一致，无法安全修改。";
     default:
       return "操作被拒绝。";
   }
