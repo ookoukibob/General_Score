@@ -51,6 +51,7 @@ function Home() {
   const [selectedNoteId, setSelectedNoteId] = useState("note-1-1");
   const [selectedRestEventId, setSelectedRestEventId] = useState("");
   const [restPitchDraft, setRestPitchDraft] = useState("C4");
+  const [restDurationDraft, setRestDurationDraft] = useState("rest");
   const [chordPitchDraft, setChordPitchDraft] = useState("G4");
   const [notice, setNotice] = useState("Your score is local to this session until you export it.");
   const [titleDraft, setTitleDraft] = useState(score.title);
@@ -122,6 +123,7 @@ function Home() {
     const firstRest = events.find((event) => event.kind === "rest");
     setSelectedNoteId("");
     setSelectedRestEventId(firstRest?.kind === "rest" ? firstRest.id : "");
+    setRestDurationDraft("rest");
   }
 
   function handleAddPart() {
@@ -252,10 +254,15 @@ function Home() {
     if (!selectedRestLocation || selectedRestLocation.event.kind !== "rest") return;
     try {
       const restId = selectedRestLocation.event.id;
+      const durationParts = restDurationDraft === "rest" ? null : restDurationDraft.split("/").map(Number);
+      const requestedDuration = durationParts
+        ? rat(durationParts[0], durationParts[1])
+        : undefined;
       const updated = applyOperation((current) => addNoteToRest(
         current,
         restId,
         parsePitch(restPitchDraft),
+        requestedDuration,
       ));
       if (!updated) return;
       const event = findEvent(updated, restId)?.event;
@@ -351,10 +358,26 @@ function Home() {
         <div className="empty-workspace-mark"><Music2 size={22} /></div>
         <h1>Start a score</h1>
         <p>This General Score document has no parts yet.</p>
-        <button type="button" className="toolbar-button primary-button" onClick={() => {
+        <div className="empty-add-part-controls">
+          <select
+            className="voice-select"
+            aria-label="First instrument type"
+            value={newPartKind}
+            onChange={(event) => setNewPartKind(event.currentTarget.value as "guitar" | "bass" | "ukulele")}
+          >
+            <option value="guitar">Guitar</option>
+            <option value="bass">Bass</option>
+            <option value="ukulele">Ukulele</option>
+          </select>
+          <button type="button" className="toolbar-button primary-button" onClick={handleAddPart}>
+            <Plus size={15} /> Start with this instrument
+          </button>
+        </div>
+        <button type="button" className="toolbar-button subtle-button" onClick={() => {
           const demo = createDemoScore();
           setHistory(createScoreHistory(demo, 120));
           setActivePartId(demo.parts[0]?.id ?? "");
+          focusVoice(demo.parts[0], 0);
         }}>Load example score</button>
       </main>
     );
@@ -844,6 +867,23 @@ function Home() {
                 value={restPitchDraft}
                 onChange={(event) => setRestPitchDraft(event.currentTarget.value)}
               />
+              <label className="section-kicker insert-duration-label" htmlFor="insert-duration">NOTE DURATION</label>
+              <select
+                id="insert-duration"
+                className="string-pitch-input"
+                value={restDurationDraft}
+                onChange={(event) => setRestDurationDraft(event.currentTarget.value)}
+              >
+                <option value="rest">Fill entire rest ({selectedRest.duration.num}/{selectedRest.duration.den})</option>
+                <option value="1/1">Whole</option>
+                <option value="1/2">Half</option>
+                <option value="1/4">Quarter</option>
+                <option value="1/8">Eighth</option>
+                <option value="1/16">Sixteenth</option>
+                <option value="1/32">Thirty-second</option>
+                <option value="1/64">Sixty-fourth</option>
+                <option value="1/128">One hundred twenty-eighth</option>
+              </select>
               <button type="button" className="candidate-button" onClick={handleAddNoteToSelectedRest}>
                 <span>Insert note</span>
                 <small>Fill selected rest with {restPitchDraft}</small>
