@@ -670,14 +670,20 @@ function Home() {
                       </option>
                     )}
                   </select>
-                  <button type="button" className="candidate-button" onClick={() => handleSplitSelected(2)}>
-                    <span>Split into 2</span>
-                    <small>Equal durations</small>
-                  </button>
-                  <button type="button" className="candidate-button" onClick={() => handleSplitSelected(4)}>
-                    <span>Split into 4</span>
-                    <small>Equal durations</small>
-                  </button>
+                  {selectedLocation?.event.duration.num === 1 &&
+                    [1, 2, 4, 8, 16, 32, 64].includes(selectedLocation.event.duration.den) && (
+                      <button type="button" className="candidate-button" onClick={() => handleSplitSelected(2)}>
+                        <span>Split into 2</span>
+                        <small>Equal durations</small>
+                      </button>
+                    )}
+                  {selectedLocation?.event.duration.num === 1 &&
+                    [1, 2, 4, 8, 16, 32].includes(selectedLocation.event.duration.den) && (
+                      <button type="button" className="candidate-button" onClick={() => handleSplitSelected(4)}>
+                        <span>Split into 4</span>
+                        <small>Equal durations</small>
+                      </button>
+                    )}
                   <button type="button" className="candidate-button" onClick={handleDeleteSelectedNote}>
                     <span>Delete selected note</span>
                     <small>Keep the rhythmic space as a rest</small>
