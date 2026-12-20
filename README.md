@@ -18,10 +18,11 @@ General Score (GS) is an early-stage interactive score editor and open music-rep
 - Limited MusicXML `score-partwise` import/export with explicit rejection and loss reporting.
 - Bounded score history with success-only operation dispatch.
 - Foundational v1 editing: fill an existing rest with a note, delete noteheads, add chord tones, adjust note duration against adjacent rests, and split events into equal-duration attacks.
+- Part and voice editing: add/remove/rename parts, add/remove independent voices across all measures, and initialize new parts/voices with valid full-measure rests.
 
 ## Project status
 
-This is an early editor prototype, not a finished notation editor. Note entry is currently constrained to existing rests; duration increases consume only contiguous following rests; split segments are separate attacks and do not imply ties. Free-position insertion, unrestricted rhythmic reflow, advanced notation semantics, MIDI/Guitar Pro/MXL import, ZIP asset bundles, and desktop packaging remain future work. MusicXML support is deliberately limited; see [GENERAL_SCORE_ARCHITECTURE.md](GENERAL_SCORE_ARCHITECTURE.md) and [GENERAL_SCORE_FORMAT.md](GENERAL_SCORE_FORMAT.md).
+This is an early editor prototype, not a finished notation editor. Note entry is currently constrained to existing rests; duration increases consume only contiguous following rests; split segments are separate attacks and do not imply ties. v1 stores voices inside each measure, so their array index—not a persistent voice ID—defines correspondence across measures; every voice must fill every measure. Part templates currently use fretted-string instruments. Free-position insertion, arbitrary rhythmic reflow, explicit staff identity, ties/tuplets, grace notes, MIDI/Guitar Pro/MXL import, ZIP asset bundles, and desktop packaging remain future work. MusicXML import remains limited to one sequential voice. See [GENERAL_SCORE_ARCHITECTURE.md](GENERAL_SCORE_ARCHITECTURE.md) and [GENERAL_SCORE_FORMAT.md](GENERAL_SCORE_FORMAT.md).
 
 ## Development
 
