@@ -498,7 +498,7 @@ export function importMusicXml(xml: string): { score: Score | null; report: Loss
     }
   }
 
-  const title = child(child(root, "work"), "work-title")?.text ?? "未命名";
+  const title = child(child(root, "work"), "work-title")?.text ?? child(root, "movement-title")?.text ?? "未命名";
   const composer = children(child(root, "identification"), "creator").find((node) => node.attrs.type === "composer")?.text ?? "";
   const partNames = new Map(children(child(root, "part-list"), "score-part").map((node) => [node.attrs.id, child(node, "part-name")?.text ?? node.attrs.id]));
   const parts: Part[] = [];
