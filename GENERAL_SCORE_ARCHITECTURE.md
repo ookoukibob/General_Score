@@ -16,6 +16,7 @@ General Score is an interactive score editor and an open music representation. T
 | `jianpu.ts` | Jianpu tonic, degree, accidental, and octave projection |
 | `staff.ts` | Clef-relative staff steps and key-signature accidentals |
 | `operations.ts` | Immutable pitch, fingering, instrument, string, and notation operations |
+| `editing.ts` | Immutable v1 event editing: rest filling, notehead deletion, chord tones, duration changes, event splitting |
 | `validate.ts` | Canonical score invariants and cross-reference validation |
 | `musicxml.ts` | Explicitly limited MusicXML import/export adapter |
 | `alphatex.ts` | alphaTab display projection for staff, numbered notation, and TAB |
@@ -53,7 +54,7 @@ The long-term product target is desktop-first with future Web reuse. The current
 
 ## Current UI boundary
 
-The first browser workspace supports opening/exporting GS v1 JSON, selecting parts, switching staff/Jianpu/TAB projections, playback through alphaTab, changing note pitch by semitone, selecting alternate TAB positions, editing each string tuning/fret count, adding/removing/reordering strings, and bounded undo/redo. It is an early single-voice authoring surface, not yet a complete engraving editor: arbitrary event insertion/deletion, duration editing, ties/tuplets, multiple staves, page layout controls, keyboard note entry, and rich selection tools are not implemented.
+The first browser workspace supports opening/exporting GS v1 JSON, selecting parts, switching staff/Jianpu/TAB projections, playback through alphaTab, changing note pitch by semitone, selecting alternate TAB positions, editing each string tuning/fret count, adding/removing/reordering strings, and bounded undo/redo. Basic v1 event editing can fill a selected rest, delete a notehead (turning the last notehead into a rest), add a chord tone, change a note duration by consuming or creating adjacent rests, and split a renderable event into equal-duration attacks. This remains an early single-voice authoring surface, not a complete engraving editor: free-position insertion, arbitrary onset movement, general voice/staff editing, ties/tuplets, grace notes, page layout controls, keyboard note entry, and rich selection tools are not implemented.
 
 ## Next milestones
 
