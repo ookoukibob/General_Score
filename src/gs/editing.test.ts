@@ -20,6 +20,7 @@ import { parseGsJson, serializeGsJson } from "./format.ts";
 import { parsePitch } from "./pitch.ts";
 import { rat } from "./rational.ts";
 import { validateScore } from "./validate.ts";
+import type { Score } from "./model.ts";
 
 function firstEvent(score = createDemoScore()) {
   return score.parts[0].measures[0].voices[0].events[0];
