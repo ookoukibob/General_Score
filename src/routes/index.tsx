@@ -318,10 +318,6 @@ function Home() {
     const duration = entryDurationForKey(key);
     if (!duration) return;
     const value = duration.num + "/" + duration.den;
-    const activeNote = selectedLocation?.part.id === part?.id &&
-      selectedLocation.voiceIndex === safeVoiceIndex
-      ? selectedLocation
-      : null;
     setEntryDuration(value);
     setNotice("Next note duration: " + entryDurationName(value) + ".");
   }
