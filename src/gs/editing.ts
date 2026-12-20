@@ -262,7 +262,7 @@ export function setEventDuration(
     let remaining = ratSub(nextDuration, previousDuration);
     let available = rat(0);
     const firstFollowingIndex = location.eventIndex + 1;
-    let cursor = firstFollowingIndex;
+    const cursor = firstFollowingIndex;
     while (ratCmp(remaining, rat(0)) > 0 && events[cursor]?.kind === "rest") {
       const rest = events[cursor] as Extract<Event, { kind: "rest" }>;
       if (ratCmp(rest.duration, remaining) <= 0) {
