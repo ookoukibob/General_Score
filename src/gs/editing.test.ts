@@ -266,3 +266,16 @@ test("part and voice edits survive strict GS v1 JSON round-trip", () => {
   assert.equal(parsed.score.parts[1].measures[0].voices.length, 1);
   assert.deepEqual(validateScore(parsed.score), []);
 });
+
+
+test("a first part can be created in an empty score without a demo template", () => {
+  const empty: Score = { title: "Untitled", composer: "", parts: [] };
+  const result = addPart(empty, { instrument: bassStandard() });
+  assert.equal(result.ok, true);
+  if (!result.ok) return;
+  assert.equal(result.score.parts.length, 1);
+  assert.equal(result.score.parts[0].measures.length, 1);
+  assert.equal(result.score.parts[0].measures[0].time.beats, 4);
+  assert.equal(result.score.parts[0].measures[0].voices[0].events[0].kind, "rest");
+  assert.deepEqual(validateScore(result.score), []);
+});
