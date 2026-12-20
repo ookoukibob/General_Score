@@ -86,6 +86,16 @@ export function validateScore(score: Score): ScoreIssue[] {
         issues.push({ path: measurePath, code: "invalid-time-signature", detail: `${measure.time.beats}/${measure.time.beatUnit}` });
       }
       const expected = validTime ? measureLength(measure.time.beats, measure.time.beatUnit) : null;
+      if (measureIndex > 0) {
+        const expectedVoices = part.measures[0]?.voices.length ?? 0;
+        if (measure.voices.length !== expectedVoices) {
+          issues.push({
+            path: measurePath + "/voices",
+            code: "inconsistent-voice-count",
+            detail: "Every v1 measure in a part must contain the same number of voices.",
+          });
+        }
+      }
       measure.voices.forEach((voice, voiceIndex) => {
         claim(voice.id, `${measurePath}/voices/${voiceIndex}`);
         let cursor = { num: 0, den: 1 };
