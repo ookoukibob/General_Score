@@ -3,12 +3,18 @@ import { test } from "node:test";
 import {
   addChordTone,
   addNoteToRest,
+  addPart,
+  addVoice,
   findEvent,
   removeNote,
+  removePart,
+  removeVoice,
+  renamePart,
   setEventDuration,
   splitEvent,
 } from "./editing.ts";
 import { createDemoScore } from "./demo.ts";
+import { bassStandard } from "./instrument.ts";
 import { parsePitch } from "./pitch.ts";
 import { rat } from "./rational.ts";
 import { validateScore } from "./validate.ts";
@@ -143,4 +149,90 @@ test("deleting one chord tone preserves the remaining notehead and event duratio
   if (remaining?.kind === "notes") assert.equal(remaining.notes.length, 1);
   assert.deepEqual(remaining?.duration, event.duration);
   assert.deepEqual(validateScore(removed.score), []);
+});
+
+
+test("adding a voice creates a full-measure rest in every measure", () => {
+  const score = createDemoScore();
+  const result = addVoice(score, "part-guitar");
+  assert.equal(result.ok, true);
+  if (!result.ok) return;
+  const part = result.score.parts[0];
+  assert.equal(part.measures.length, score.parts[0].measures.length);
+  for (const measure of part.measures) {
+    assert.equal(measure.voices.length, 2);
+    assert.equal(measure.voices[1].events.length, 1);
+    assert.equal(measure.voices[1].events[0].kind, "rest");
+    assert.deepEqual(measure.voices[1].events[0].duration, rat(1));
+  }
+  assert.deepEqual(validateScore(result.score), []);
+});
+
+test("removing a voice removes the same ordinal from every measure and protects the final voice", () => {
+  const score = createDemoScore();
+  const added = addVoice(score, "part-guitar");
+  assert.equal(added.ok, true);
+  if (!added.ok) return;
+  const removed = removeVoice(added.score, "part-guitar", 1);
+  assert.equal(removed.ok, true);
+  if (!removed.ok) return;
+  assert.ok(removed.score.parts[0].measures.every((measure) => measure.voices.length === 1));
+  const lastVoice = removeVoice(removed.score, "part-guitar", 0);
+  assert.equal(lastVoice.ok, false);
+  if (!lastVoice.ok) assert.equal(lastVoice.reason.code, "last-voice");
+  assert.deepEqual(validateScore(removed.score), []);
+});
+
+test("adding a part copies the measure map and starts with one complete rest voice", () => {
+  const score = createDemoScore();
+  const result = addPart(score, { instrument: bassStandard(), name: "Bass" });
+  assert.equal(result.ok, true);
+  if (!result.ok) return;
+  const added = result.score.parts[1];
+  assert.equal(added.name, "Bass");
+  assert.equal(added.instrument.name, bassStandard().name);
+  assert.notEqual(added.id, score.parts[0].id);
+  assert.notEqual(added.instrument.id, bassStandard().id);
+  assert.equal(added.measures.length, score.parts[0].measures.length);
+  added.measures.forEach((measure, index) => {
+    assert.deepEqual(measure.key, score.parts[0].measures[index].key);
+    assert.deepEqual(measure.time, score.parts[0].measures[index].time);
+    assert.equal(measure.voices.length, 1);
+    assert.equal(measure.voices[0].events[0].kind, "rest");
+    assert.deepEqual(measure.voices[0].events[0].duration, rat(1));
+  });
+  assert.deepEqual(validateScore(result.score), []);
+});
+
+test("part rename and deletion are immutable and cannot remove the last part", () => {
+  const score = createDemoScore();
+  const added = addPart(score, { instrument: bassStandard(), name: "Bass" });
+  assert.equal(added.ok, true);
+  if (!added.ok) return;
+  const renamed = renamePart(added.score, added.score.parts[1].id, "  Electric Bass  ");
+  assert.equal(renamed.ok, true);
+  if (!renamed.ok) return;
+  assert.equal(renamed.score.parts[1].name, "Electric Bass");
+  const removed = removePart(renamed.score, renamed.score.parts[1].id);
+  assert.equal(removed.ok, true);
+  if (!removed.ok) return;
+  assert.equal(removed.score.parts.length, 1);
+  const last = removePart(removed.score, "part-guitar");
+  assert.equal(last.ok, false);
+  if (!last.ok) assert.equal(last.reason.code, "last-part");
+  assert.deepEqual(validateScore(removed.score), []);
+});
+
+test("v1 validation rejects a part whose voice count changes between measures", () => {
+  const score = createDemoScore();
+  const malformed = {
+    ...score,
+    parts: [{
+      ...score.parts[0],
+      measures: score.parts[0].measures.map((measure, index) =>
+        index === 1 ? { ...measure, voices: [] } : measure
+      ),
+    }],
+  };
+  assert.ok(validateScore(malformed).some((issue) => issue.code === "inconsistent-voice-count"));
 });
