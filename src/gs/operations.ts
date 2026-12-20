@@ -30,7 +30,13 @@ export type RejectReason =
   | { code: "locked-string-cannot-sound"; neededFret: number; fretCount: number }
   | { code: "not-enharmonic" }
   | { code: "invalid-fret-count"; fretCount: number }
-  | { code: "invalid-fret"; fret: number };
+  | { code: "invalid-fret"; fret: number }
+  | { code: "unknown-event" }
+  | { code: "not-rest" }
+  | { code: "not-note-event" }
+  | { code: "invalid-subdivision"; divisions: number }
+  | { code: "invalid-duration" }
+  | { code: "insufficient-rest"; needed: string; available: string };
 
 export type Audit = {
   op: string;
@@ -96,6 +102,18 @@ export function describeReject(reason: RejectReason): string {
       return `品数必须是非负整数，收到：${reason.fretCount}。`;
     case "invalid-fret":
       return `品位必须是非负整数，收到：${reason.fret}。`;
+    case "unknown-event":
+      return "找不到这个节奏事件。";
+    case "not-rest":
+      return "当前事件不是休止符。";
+    case "not-note-event":
+      return "当前事件不是可编辑的音符事件。";
+    case "invalid-subdivision":
+      return "拆分次数必须是 2 到 16 之间的整数。";
+    case "invalid-duration":
+      return "时值必须是安全范围内规范化的正有理数。";
+    case "insufficient-rest":
+      return `后方休止符不足：需要 ${reason.needed}，可用 ${reason.available}。`;
     default:
       return "操作被拒绝。";
   }
