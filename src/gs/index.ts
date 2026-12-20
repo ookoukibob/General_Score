@@ -14,3 +14,5 @@ export * from "./format.ts";
 export * from "./history.ts";
 export * from "./projections.ts";
 export * from "./alphatex.ts";
+
+export * from "./editing.ts";
