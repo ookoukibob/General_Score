@@ -23,7 +23,9 @@ import {
   Undo2,
 } from "lucide-react";
 import { AlphaTabView } from "@/components/alphatab-view";
-import { addString, findNote, listCandidates, moveFingering, moveString, removeString, setMeta, setPitch, updateString } from "@/gs/operations";
+import { addString, findNote, listCandidates, moveFingering, moveString, removeString, setMeta, setPitch, updateString, type OpResult } from "@/gs/operations";
+import { addChordTone, addNoteToRest, findEvent, removeNote, setEventDuration, splitEvent } from "@/gs/editing";
+import { rat } from "@/gs/rational";
 import { createDemoScore } from "@/gs/demo";
 import { exportAlphaTex, type AlphaTexView } from "@/gs/alphatex";
 import { parseGsJson, serializeGsJson } from "@/gs/format";
@@ -43,6 +45,9 @@ function Home() {
   const part = score.parts.find((item) => item.id === activePartId) ?? score.parts[0];
   const [view, setView] = useState<AlphaTexView>("all");
   const [selectedNoteId, setSelectedNoteId] = useState("note-1-1");
+  const [selectedRestEventId, setSelectedRestEventId] = useState("");
+  const [restPitchDraft, setRestPitchDraft] = useState("C4");
+  const [chordPitchDraft, setChordPitchDraft] = useState("G4");
   const [notice, setNotice] = useState("Your score is local to this session until you export it.");
   const [titleDraft, setTitleDraft] = useState(score.title);
   const [pitchDrafts, setPitchDrafts] = useState<Record<string, string>>({});
@@ -60,6 +65,8 @@ function Home() {
   );
   const selectedLocation = selectedNoteId ? findNote(score, selectedNoteId) : null;
   const selectedNote = selectedLocation?.note ?? null;
+  const selectedRestLocation = selectedRestEventId ? findEvent(score, selectedRestEventId) : null;
+  const selectedRest = selectedRestLocation?.event.kind === "rest" ? selectedRestLocation.event : null;
   const candidates = selectedNote ? listCandidates(score, selectedNote.id) : [];
   const noteCount = score.parts.reduce(
     (total, scorePart) =>
@@ -81,14 +88,15 @@ function Home() {
     0,
   );
 
-  function applyOperation(operation: (current: Score) => import("@/gs/operations").OpResult) {
+  function applyOperation(operation: (current: Score) => OpResult): Score | null {
     const result = executeScoreOperation(history, operation);
     if (!result.ok) {
       setNotice(result.audit.summary);
-      return;
+      return null;
     }
     setHistory(result.history);
     setNotice(result.audit.summary);
+    return result.history.present;
   }
 
   function updateTitle() {
@@ -105,6 +113,83 @@ function Home() {
       midiOf(selectedNote.pitch) + direction,
     );
     applyOperation((current) => setPitch(current, selectedNote.id, nextPitch));
+  }
+
+  function handleDurationChange(value: string) {
+    if (!selectedLocation) return;
+    const [numerator, denominator] = value.split("/").map(Number);
+    if (!Number.isSafeInteger(numerator) || !Number.isSafeInteger(denominator) || denominator <= 0) return;
+    applyOperation((current) => setEventDuration(
+      current,
+      selectedLocation.event.id,
+      rat(numerator, denominator),
+    ));
+  }
+
+  function handleSplitSelected(divisions: number) {
+    if (!selectedLocation) return;
+    const location = selectedLocation;
+    const updated = applyOperation((current) => splitEvent(current, location.event.id, divisions));
+    if (!updated) return;
+    const nextEvent = updated.parts[location.partIndex]
+      ?.measures[location.measureIndex]
+      ?.voices[location.voiceIndex]
+      ?.events[location.eventIndex + 1];
+    if (nextEvent?.kind === "notes") {
+      setSelectedNoteId(nextEvent.notes[0]?.id ?? "");
+      setSelectedRestEventId("");
+    }
+  }
+
+  function handleDeleteSelectedNote() {
+    if (!selectedNote || !selectedLocation) return;
+    const location = selectedLocation;
+    const updated = applyOperation((current) => removeNote(current, selectedNote.id));
+    if (!updated) return;
+    const event = findEvent(updated, location.event.id)?.event;
+    if (event?.kind === "notes") {
+      setSelectedNoteId(event.notes[0]?.id ?? "");
+      setSelectedRestEventId("");
+    } else {
+      setSelectedNoteId("");
+      setSelectedRestEventId(location.event.id);
+    }
+  }
+
+  function handleAddChordTone() {
+    if (!selectedLocation) return;
+    try {
+      const updated = applyOperation((current) => addChordTone(
+        current,
+        selectedLocation.event.id,
+        parsePitch(chordPitchDraft),
+      ));
+      if (!updated) return;
+      const event = findEvent(updated, selectedLocation.event.id)?.event;
+      if (event?.kind === "notes") setSelectedNoteId(event.notes[event.notes.length - 1]?.id ?? "");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Invalid pitch.");
+    }
+  }
+
+  function handleAddNoteToSelectedRest() {
+    if (!selectedRestLocation || selectedRestLocation.event.kind !== "rest") return;
+    try {
+      const restId = selectedRestLocation.event.id;
+      const updated = applyOperation((current) => addNoteToRest(
+        current,
+        restId,
+        parsePitch(restPitchDraft),
+      ));
+      if (!updated) return;
+      const event = findEvent(updated, restId)?.event;
+      if (event?.kind === "notes") {
+        setSelectedNoteId(event.notes[0]?.id ?? "");
+        setSelectedRestEventId("");
+      }
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Invalid pitch.");
+    }
   }
 
   function handleSave() {
@@ -128,6 +213,7 @@ function Home() {
         return;
       }
       setHistory(createScoreHistory(parsed.score, 120));
+      setSelectedRestEventId("");
       setActivePartId(parsed.score.parts[0]?.id ?? "");
       const firstNote = parsed.score.parts[0]?.measures[0]?.voices[0]?.events.find(
         (item) => item.kind === "notes",
@@ -280,6 +366,7 @@ function Home() {
                 className={"part-row" + (scorePart.id === part?.id ? " active" : "")}
                 onClick={() => {
                   setActivePartId(scorePart.id);
+                  setSelectedRestEventId("");
                   const first = scorePart.measures[0]?.voices[0]?.events.find((item) => item.kind === "notes");
                   if (first?.kind === "notes") setSelectedNoteId(first.notes[0]?.id ?? "");
                 }}
@@ -407,12 +494,28 @@ function Home() {
                           type="button"
                           key={note.id}
                           className={"note-chip" + (selectedNoteId === note.id ? " selected" : "")}
-                          onClick={() => setSelectedNoteId(note.id)}
+                          onClick={() => {
+                            setSelectedNoteId(note.id);
+                            setSelectedRestEventId("");
+                          }}
                         >
                           <span>{formatPitch(note.pitch)}</span>
                           <small>{note.fingering ? note.fingering.fret + "fr" : "—"}</small>
                         </button>
-                      )) : [],
+                      )) : [
+                        <button
+                          type="button"
+                          key={event.id}
+                          className={"note-chip" + (selectedRestEventId === event.id ? " selected" : "")}
+                          onClick={() => {
+                            setSelectedNoteId("");
+                            setSelectedRestEventId(event.id);
+                          }}
+                        >
+                          <span>Rest</span>
+                          <small>{event.duration.num}/{event.duration.den}</small>
+                        </button>
+                      ],
                     ))}
                   </div>
                 </div>
@@ -541,11 +644,86 @@ function Home() {
                   })}
                   {candidates.length === 0 && <span className="empty-candidates">No playable alternative found.</span>}
                 </div>
+                <div className="candidate-heading">EDIT RHYTHM</div>
+                <div className="candidate-list">
+                  <label className="section-kicker" htmlFor="note-duration">NOTE DURATION</label>
+                  <select
+                    id="note-duration"
+                    className="string-pitch-input"
+                    value={selectedLocation?.event.duration.num + "/" + selectedLocation?.event.duration.den}
+                    onChange={(event) => handleDurationChange(event.currentTarget.value)}
+                  >
+                    <option value="1/1">Whole</option>
+                    <option value="1/2">Half</option>
+                    <option value="1/4">Quarter</option>
+                    <option value="1/8">Eighth</option>
+                    <option value="1/16">Sixteenth</option>
+                    <option value="1/32">Thirty-second</option>
+                    <option value="1/64">Sixty-fourth</option>
+                    <option value="1/128">One hundred twenty-eighth</option>
+                    {selectedLocation && !(
+                      selectedLocation.event.duration.num === 1 &&
+                      [1, 2, 4, 8, 16, 32, 64, 128].includes(selectedLocation.event.duration.den)
+                    ) && (
+                      <option value={selectedLocation.event.duration.num + "/" + selectedLocation.event.duration.den}>
+                        Current ({selectedLocation.event.duration.num}/{selectedLocation.event.duration.den})
+                      </option>
+                    )}
+                  </select>
+                  <button type="button" className="candidate-button" onClick={() => handleSplitSelected(2)}>
+                    <span>Split into 2</span>
+                    <small>Equal durations</small>
+                  </button>
+                  <button type="button" className="candidate-button" onClick={() => handleSplitSelected(4)}>
+                    <span>Split into 4</span>
+                    <small>Equal durations</small>
+                  </button>
+                  <button type="button" className="candidate-button" onClick={handleDeleteSelectedNote}>
+                    <span>Delete selected note</span>
+                    <small>Keep the rhythmic space as a rest</small>
+                  </button>
+                </div>
+                <div className="candidate-heading">ADD CHORD TONE</div>
+                <div className="candidate-list">
+                  <input
+                    className="string-pitch-input"
+                    aria-label="Pitch for new chord tone"
+                    value={chordPitchDraft}
+                    onChange={(event) => setChordPitchDraft(event.currentTarget.value)}
+                  />
+                  <button type="button" className="candidate-button" onClick={handleAddChordTone}>
+                    <span>Add chord tone</span>
+                    <small>Same onset and duration</small>
+                  </button>
+                </div>
               </>
             ) : (
               <p className="empty-inspector">Select a note from the sequence below the score.</p>
             )}
           </section>
+
+          {selectedRest ? (
+            <section className="inspector-section">
+              <div className="section-kicker">SELECTED REST</div>
+              <div className="selected-note-title">
+                <div className="selected-note-pitch">Rest</div>
+                <div>
+                  <strong>{selectedRest.id}</strong>
+                  <span>{selectedRest.duration.num}/{selectedRest.duration.den} whole notes</span>
+                </div>
+              </div>
+              <input
+                className="string-pitch-input"
+                aria-label="Pitch to insert into selected rest"
+                value={restPitchDraft}
+                onChange={(event) => setRestPitchDraft(event.currentTarget.value)}
+              />
+              <button type="button" className="candidate-button" onClick={handleAddNoteToSelectedRest}>
+                <span>Insert note</span>
+                <small>Fill selected rest with {restPitchDraft}</small>
+              </button>
+            </section>
+          ) : null}
 
           <div className="inspector-bottom">
             <div className="help-card">
