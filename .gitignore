@@ -1,0 +1,15 @@
+node_modules/
+dist/
+build/
+.output/
+.vercel/
+.nitro/
+.cache/
+coverage/
+*.log
+*.tsbuildinfo
+.DS_Store
+.env
+.env.*
+!.env.example
+.project_id

@@ -1,0 +1,586 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent } from "react";
+import {
+  ArrowDown,
+  ArrowUp,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  CircleHelp,
+  FileMusic,
+  FolderOpen,
+  Guitar,
+  Layers,
+  MoreHorizontal,
+  Music2,
+  Plus,
+  Redo2,
+  Save,
+  Search,
+  Settings2,
+  SlidersHorizontal,
+  Trash2,
+  Undo2,
+} from "lucide-react";
+import { AlphaTabView } from "@/components/alphatab-view";
+import { addString, findNote, listCandidates, moveFingering, moveString, removeString, setMeta, setPitch, updateString } from "@/gs/operations";
+import { createDemoScore } from "@/gs/demo";
+import { exportAlphaTex, type AlphaTexView } from "@/gs/alphatex";
+import { parseGsJson, serializeGsJson } from "@/gs/format";
+import { canRedoScore, canUndoScore, commitScore, createScoreHistory, executeScoreOperation, redoScore, undoScore } from "@/gs/history";
+import { formatPitch, midiOf, parsePitch, spellNear } from "@/gs/pitch";
+import { stringsInDisplayOrder } from "@/gs/tab";
+import type { Score } from "@/gs/model";
+
+export const Route = createFileRoute("/")({
+  component: Home,
+});
+
+function Home() {
+  const [history, setHistory] = useState(() => createScoreHistory(createDemoScore(), 120));
+  const score = history.present;
+  const [activePartId, setActivePartId] = useState(score.parts[0]?.id ?? "");
+  const part = score.parts.find((item) => item.id === activePartId) ?? score.parts[0];
+  const [view, setView] = useState<AlphaTexView>("all");
+  const [selectedNoteId, setSelectedNoteId] = useState("note-1-1");
+  const [notice, setNotice] = useState("Your score is local to this session until you export it.");
+  const [titleDraft, setTitleDraft] = useState(score.title);
+  const [pitchDrafts, setPitchDrafts] = useState<Record<string, string>>({});
+  const [fretDrafts, setFretDrafts] = useState<Record<string, string>>({});
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    setTitleDraft(score.title);
+  }, [score.title]);
+
+  const alphaTex = useMemo(() => exportAlphaTex(score, view), [score, view]);
+  const orderedStrings = useMemo(
+    () => (part ? stringsInDisplayOrder(part.instrument) : []),
+    [part],
+  );
+  const selectedLocation = selectedNoteId ? findNote(score, selectedNoteId) : null;
+  const selectedNote = selectedLocation?.note ?? null;
+  const candidates = selectedNote ? listCandidates(score, selectedNote.id) : [];
+  const noteCount = score.parts.reduce(
+    (total, scorePart) =>
+      total +
+      scorePart.measures.reduce(
+        (measureTotal, measure) =>
+          measureTotal +
+          measure.voices.reduce(
+            (voiceTotal, voice) =>
+              voiceTotal +
+              voice.events.reduce(
+                (eventTotal, event) => eventTotal + (event.kind === "notes" ? event.notes.length : 0),
+                0,
+              ),
+            0,
+          ),
+        0,
+      ),
+    0,
+  );
+
+  function applyOperation(operation: (current: Score) => import("@/gs/operations").OpResult) {
+    const result = executeScoreOperation(history, operation);
+    if (!result.ok) {
+      setNotice(result.audit.summary);
+      return;
+    }
+    setHistory(result.history);
+    setNotice(result.audit.summary);
+  }
+
+  function updateTitle() {
+    const trimmed = titleDraft.trim() || "Untitled Score";
+    if (trimmed === score.title) return;
+    setHistory(commitScore(history, setMeta(score, { title: trimmed })));
+    setNotice("Score title updated.");
+  }
+
+  function handlePitchStep(direction: -1 | 1) {
+    if (!selectedNote) return;
+    const nextPitch = spellNear(
+      selectedNote.pitch,
+      midiOf(selectedNote.pitch) + direction,
+    );
+    applyOperation((current) => setPitch(current, selectedNote.id, nextPitch));
+  }
+
+  function handleSave() {
+    try {
+      const content = serializeGsJson(score);
+      downloadText(content, fileName(score.title, "gs.json"), "application/json");
+      setNotice("General Score v1 JSON exported.");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Could not export this score.");
+    }
+  }
+
+  async function handleImport(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = "";
+    if (!file) return;
+    try {
+      const parsed = parseGsJson(await file.text());
+      if (!parsed.ok) {
+        setNotice(parsed.message);
+        return;
+      }
+      setHistory(createScoreHistory(parsed.score, 120));
+      setActivePartId(parsed.score.parts[0]?.id ?? "");
+      const firstNote = parsed.score.parts[0]?.measures[0]?.voices[0]?.events.find(
+        (item) => item.kind === "notes",
+      );
+      if (firstNote?.kind === "notes") setSelectedNoteId(firstNote.notes[0]?.id ?? "");
+      setNotice("Opened General Score v" + parsed.version + " document.");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Could not open this document.");
+    }
+  }
+
+  function commitStringPitch(stringId: string) {
+    const value = pitchDrafts[stringId];
+    if (!value) return;
+    try {
+      const open = parsePitch(value);
+      applyOperation((current) => updateString(current, part.id, stringId, { open }));
+      setPitchDrafts((current) => {
+        const next = { ...current };
+        delete next[stringId];
+        return next;
+      });
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Invalid open-string pitch.");
+      setPitchDrafts((current) => {
+        const next = { ...current };
+        delete next[stringId];
+        return next;
+      });
+    }
+  }
+
+  function commitStringFretCount(stringId: string) {
+    const value = fretDrafts[stringId];
+    if (value === undefined) return;
+    const fretCount = Number(value);
+    if (!Number.isSafeInteger(fretCount) || fretCount < 0) {
+      setNotice("Fret count must be a non-negative integer.");
+      setFretDrafts((current) => {
+        const next = { ...current };
+        delete next[stringId];
+        return next;
+      });
+      return;
+    }
+    applyOperation((current) => updateString(current, part.id, stringId, { fretCount }));
+    setFretDrafts((current) => {
+      const next = { ...current };
+      delete next[stringId];
+      return next;
+    });
+  }
+
+  function handleTitleKey(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.key === "Enter") event.currentTarget.blur();
+    if (event.key === "Escape") setTitleDraft(score.title);
+  }
+
+  if (!part) {
+    return (
+      <main className="empty-workspace">
+        <div className="empty-workspace-mark"><Music2 size={22} /></div>
+        <h1>Start a score</h1>
+        <p>This General Score document has no parts yet.</p>
+        <button type="button" className="toolbar-button primary-button" onClick={() => {
+          const demo = createDemoScore();
+          setHistory(createScoreHistory(demo, 120));
+          setActivePartId(demo.parts[0]?.id ?? "");
+        }}>Load example score</button>
+      </main>
+    );
+  }
+
+  const activeFingering = selectedNote?.fingering;
+  const selectedString = activeFingering
+    ? part.instrument.strings.find((string) => string.id === activeFingering.stringId)
+    : null;
+
+  return (
+    <main className="app-shell">
+      <header className="topbar">
+        <div className="topbar-brand">
+          <div className="brand-mark"><Music2 size={19} strokeWidth={2.1} /></div>
+          <div className="brand-lockup">
+            <span className="brand-name">GENERAL SCORE</span>
+            <span className="brand-edition">OPEN MUSIC WORKSPACE</span>
+          </div>
+        </div>
+
+        <div className="topbar-document">
+          <span className="document-eyebrow">PROJECT / 001</span>
+          <input
+            className="document-title-input"
+            aria-label="Score title"
+            value={titleDraft}
+            onChange={(event) => setTitleDraft(event.currentTarget.value)}
+            onBlur={updateTitle}
+            onKeyDown={handleTitleKey}
+          />
+          <span className="document-save-state"><span className="save-dot" /> Local draft</span>
+        </div>
+
+        <div className="topbar-actions">
+          <button type="button" className="toolbar-button subtle-button" onClick={() => fileInputRef.current?.click()}>
+            <FolderOpen size={15} />
+            <span>Open</span>
+          </button>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".json,application/json"
+            className="visually-hidden"
+            onChange={handleImport}
+          />
+          <button type="button" className="toolbar-button primary-button" onClick={handleSave}>
+            <Save size={15} />
+            <span>Export</span>
+          </button>
+          <button type="button" className="avatar-button" aria-label="Workspace menu">
+            <MoreHorizontal size={18} />
+          </button>
+        </div>
+      </header>
+
+      <div className="workspace-grid">
+        <aside className="left-rail">
+          <div className="rail-section rail-project">
+            <div className="section-kicker">WORKSPACE</div>
+            <div className="project-row">
+              <div className="project-icon"><FileMusic size={16} /></div>
+              <div className="project-copy">
+                <strong>{score.title}</strong>
+                <span>{score.parts.length} part · {noteCount} notes</span>
+              </div>
+              <ChevronDown size={14} className="muted-icon" />
+            </div>
+          </div>
+
+          <div className="rail-section">
+            <div className="section-heading">
+              <span className="section-kicker">ARRANGEMENT</span>
+              <button type="button" className="tiny-icon-button" aria-label="Arrangement options">
+                <MoreHorizontal size={15} />
+              </button>
+            </div>
+            {score.parts.map((scorePart, index) => (
+              <button
+                type="button"
+                key={scorePart.id}
+                className={"part-row" + (scorePart.id === part?.id ? " active" : "")}
+                onClick={() => {
+                  setActivePartId(scorePart.id);
+                  const first = scorePart.measures[0]?.voices[0]?.events.find((item) => item.kind === "notes");
+                  if (first?.kind === "notes") setSelectedNoteId(first.notes[0]?.id ?? "");
+                }}
+              >
+                <span className="part-index">{String(index + 1).padStart(2, "0")}</span>
+                <span className="part-glyph"><Guitar size={15} /></span>
+                <span className="part-name">{scorePart.name}</span>
+                <span className="part-state" />
+              </button>
+            ))}
+            <button type="button" className="add-part-button" onClick={() => setNotice("Additional parts are the next editor milestone.")}>
+              <Plus size={14} />
+              Add part
+            </button>
+          </div>
+
+          <div className="rail-section rail-navigation">
+            <div className="section-kicker">NAVIGATION</div>
+            <div className="nav-item active"><Layers size={15} /><span>Score editor</span><ChevronRight size={14} /></div>
+            <div className="nav-item disabled"><Search size={15} /><span>Find in score</span><span className="coming-soon">SOON</span></div>
+            <div className="nav-item disabled"><SlidersHorizontal size={15} /><span>Mix & playback</span><span className="coming-soon">SOON</span></div>
+          </div>
+
+          <div className="rail-bottom">
+            <div className="rail-bottom-card">
+              <div className="rail-bottom-icon"><CircleHelp size={16} /></div>
+              <div>
+                <strong>Built on one score</strong>
+                <span>Three notations, one source.</span>
+              </div>
+            </div>
+            <span className="version-label">GENERAL SCORE · FORMAT V1 DRAFT</span>
+          </div>
+        </aside>
+
+        <section className="editor-column">
+          <div className="editor-toolbar">
+            <div className="breadcrumb">
+              <span>Scores</span><ChevronRight size={13} /><strong>{score.title}</strong>
+            </div>
+            <div className="editor-toolbar-actions">
+              <button
+                type="button"
+                className="icon-button"
+                disabled={!canUndoScore(history)}
+                aria-label="Undo"
+                title="Undo"
+                onClick={() => {
+                  setHistory(undoScore(history));
+                  setNotice("Undo completed.");
+                }}
+              >
+                <Undo2 size={16} />
+              </button>
+              <button
+                type="button"
+                className="icon-button"
+                disabled={!canRedoScore(history)}
+                aria-label="Redo"
+                title="Redo"
+                onClick={() => {
+                  setHistory(redoScore(history));
+                  setNotice("Redo completed.");
+                }}
+              >
+                <Redo2 size={16} />
+              </button>
+              <span className="toolbar-divider" />
+              <button type="button" className="icon-button" aria-label="Editor settings" title="Editor settings" onClick={() => setNotice("Layout settings are not wired yet.")}>
+                <Settings2 size={16} />
+              </button>
+            </div>
+          </div>
+
+          <div className="editor-heading">
+            <div>
+              <div className="section-kicker">CANONICAL SCORE / LIVE PROJECTION</div>
+              <h1>{score.title}</h1>
+              <p>{score.composer || "No composer"} <span className="heading-dot">·</span> C major <span className="heading-dot">·</span> 4/4 <span className="heading-dot">·</span> {score.parts[0]?.measures.length ?? 0} measures</p>
+            </div>
+            <div className="score-heading-tags">
+              <span className="tag tag-green"><Check size={12} /> Model valid</span>
+              <span className="tag">12-TET</span>
+            </div>
+          </div>
+
+          <div className="notation-switcher">
+            <div className="switcher-label"><Layers size={14} /> NOTATION VIEW</div>
+            <div className="view-switch">
+              <ViewButton active={view === "all"} onClick={() => setView("all")}>All views</ViewButton>
+              <ViewButton active={view === "staff"} onClick={() => setView("staff")}>Staff</ViewButton>
+              <ViewButton active={view === "jianpu"} onClick={() => setView("jianpu")}>Jianpu</ViewButton>
+              <ViewButton active={view === "tab"} onClick={() => setView("tab")}>TAB</ViewButton>
+            </div>
+            <span className="sync-caption"><span className="sync-led" /> Same canonical data</span>
+          </div>
+
+          <div className="score-canvas-wrap">
+            {alphaTex.tex ? (
+              <AlphaTabView tex={alphaTex.tex} className="score-canvas" />
+            ) : (
+              <div className="projection-warning">
+                <strong>Cannot render this projection</strong>
+                <span>{alphaTex.report.items.map((item) => item.detail).join(" ")}</span>
+              </div>
+            )}
+          </div>
+
+          <div className="note-lane">
+            <div className="note-lane-heading">
+              <div>
+                <span className="section-kicker">NOTE EVENTS</span>
+                <strong>Canonical note sequence</strong>
+              </div>
+              <span className="note-lane-caption">Select a note to inspect its pitch and fingering</span>
+            </div>
+            <div className="note-lane-scroll">
+              {part.measures.map((measure, measureIndex) => (
+                <div className="measure-lane" key={measure.id}>
+                  <span className="measure-label">BAR {String(measureIndex + 1).padStart(2, "0")}</span>
+                  <div className="measure-note-buttons">
+                    {measure.voices.flatMap((voice) => voice.events.flatMap((event) =>
+                      event.kind === "notes" ? event.notes.map((note) => (
+                        <button
+                          type="button"
+                          key={note.id}
+                          className={"note-chip" + (selectedNoteId === note.id ? " selected" : "")}
+                          onClick={() => setSelectedNoteId(note.id)}
+                        >
+                          <span>{formatPitch(note.pitch)}</span>
+                          <small>{note.fingering ? note.fingering.fret + "fr" : "—"}</small>
+                        </button>
+                      )) : [],
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="statusbar">
+            <div className="status-message"><span className="status-indicator" />{notice}</div>
+            <div className="status-right">
+              <span>{noteCount} notes</span>
+              <span className="status-separator" />
+              <span>GS JSON v1</span>
+            </div>
+          </div>
+        </section>
+
+        <aside className="inspector">
+          <div className="inspector-header">
+            <div>
+              <div className="section-kicker">INSPECTOR</div>
+              <h2>Instrument & note</h2>
+            </div>
+            <button type="button" className="tiny-icon-button" aria-label="Inspector options"><MoreHorizontal size={16} /></button>
+          </div>
+
+          <section className="inspector-section">
+            <div className="inspector-section-heading">
+              <div className="inspector-icon"><Guitar size={16} /></div>
+              <div><strong>{part.instrument.name}</strong><span>Configurable fretted instrument</span></div>
+            </div>
+            <div className="instrument-meta">
+              <span><b>{part.instrument.strings.length}</b> strings</span>
+              <span><b>12-TET</b> temperament</span>
+            </div>
+            <div className="string-table-header">
+              <span>STRING</span><span>OPEN PITCH</span><span>FRETS</span><span />
+            </div>
+            <div className="string-list">
+              {orderedStrings.map((string, index) => (
+                <div className="string-config-row" key={string.id}>
+                  <div className="string-order">
+                    <span>{index + 1}</span>
+                    <div className="order-buttons">
+                      <button type="button" aria-label={"Move string " + (index + 1) + " up"} disabled={index === 0} onClick={() => applyOperation((current) => moveString(current, part.id, string.id, -1))}><ArrowUp size={10} /></button>
+                      <button type="button" aria-label={"Move string " + (index + 1) + " down"} disabled={index === orderedStrings.length - 1} onClick={() => applyOperation((current) => moveString(current, part.id, string.id, 1))}><ArrowDown size={10} /></button>
+                    </div>
+                  </div>
+                  <input
+                    className="string-pitch-input"
+                    aria-label={"Open pitch for string " + (index + 1)}
+                    value={pitchDrafts[string.id] ?? formatPitch(string.open)}
+                    onChange={(event) => setPitchDrafts((current) => ({ ...current, [string.id]: event.currentTarget.value }))}
+                    onBlur={() => commitStringPitch(string.id)}
+                    onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }}
+                  />
+                  <input
+                    className="string-fret-input"
+                    aria-label={"Fret count for string " + (index + 1)}
+                    type="number"
+                    min={0}
+                    step={1}
+                    value={fretDrafts[string.id] ?? String(string.fretCount)}
+                    onChange={(event) => setFretDrafts((current) => ({ ...current, [string.id]: event.currentTarget.value }))}
+                    onBlur={() => commitStringFretCount(string.id)}
+                    onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }}
+                  />
+                  <button
+                    type="button"
+                    className="string-delete-button"
+                    aria-label={"Remove string " + (index + 1)}
+                    title="Remove string"
+                    onClick={() => applyOperation((current) => removeString(current, part.id, string.id))}
+                  >
+                    <Trash2 size={13} />
+                  </button>
+                </div>
+              ))}
+            </div>
+            <button
+              type="button"
+              className="add-string-button"
+              onClick={() => applyOperation((current) => addString(current, part.id, parsePitch("C2"), 22))}
+            >
+              <Plus size={14} /> Add string
+            </button>
+            <p className="inspector-footnote">Fret 0 is open string. Each fret raises pitch by one semitone.</p>
+          </section>
+
+          <section className="inspector-section note-inspector-section">
+            <div className="section-kicker">SELECTED NOTE</div>
+            {selectedNote ? (
+              <>
+                <div className="selected-note-title">
+                  <div className="selected-note-pitch">{formatPitch(selectedNote.pitch)}</div>
+                  <div>
+                    <strong>{selectedLocation?.event.id}</strong>
+                    <span>MIDI {midiOf(selectedNote.pitch)}</span>
+                  </div>
+                </div>
+                <div className="pitch-stepper">
+                  <button type="button" onClick={() => handlePitchStep(-1)}><ArrowDown size={14} /> Semitone</button>
+                  <button type="button" onClick={() => handlePitchStep(1)}><ArrowUp size={14} /> Semitone</button>
+                </div>
+                <div className="fingering-summary">
+                  <span>ASSIGNED POSITION</span>
+                  <strong>{activeFingering && selectedString ? "String " + (orderedStrings.findIndex((item) => item.id === selectedString.id) + 1) + " · fret " + activeFingering.fret : "Unassigned"}</strong>
+                  <small>{activeFingering?.lock === "position" ? "Manual lock" : activeFingering ? "Automatic" : "No playable position found"}</small>
+                </div>
+                <div className="candidate-heading">ALTERNATE POSITIONS</div>
+                <div className="candidate-list">
+                  {candidates.slice(0, 4).map((candidate) => {
+                    const stringIndex = orderedStrings.findIndex((item) => item.id === candidate.stringId);
+                    return (
+                      <button
+                        type="button"
+                        key={candidate.stringId + "-" + candidate.fret}
+                        className={"candidate-button" + (candidate.blocked ? " blocked" : "")}
+                        disabled={candidate.blocked}
+                        onClick={() => applyOperation((current) => moveFingering(current, selectedNote.id, candidate.stringId, candidate.fret))}
+                      >
+                        <span>String {stringIndex + 1} · fret {candidate.fret}</span>
+                        <small>cost {candidate.cost}</small>
+                      </button>
+                    );
+                  })}
+                  {candidates.length === 0 && <span className="empty-candidates">No playable alternative found.</span>}
+                </div>
+              </>
+            ) : (
+              <p className="empty-inspector">Select a note from the sequence below the score.</p>
+            )}
+          </section>
+
+          <div className="inspector-bottom">
+            <div className="help-card">
+              <div className="help-card-icon"><Settings2 size={15} /></div>
+              <div><strong>Notation is a projection</strong><span>Change the canonical pitch once. Every view follows.</span></div>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </main>
+  );
+}
+
+function ViewButton({ active, onClick, children }: { active: boolean; onClick: () => void; children: string }) {
+  return (
+    <button type="button" className={"view-button" + (active ? " active" : "")} onClick={onClick}>
+      {children}
+    </button>
+  );
+}
+
+function downloadText(content: string, name: string, mime: string) {
+  const blob = new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = name;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+function fileName(title: string, extension: string) {
+  const slug = title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "") || "general-score";
+  return slug + "." + extension;
+}
