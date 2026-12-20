@@ -44,6 +44,21 @@ export function ratAdd(a: Rational, b: Rational): Rational {
   );
 }
 
+export function ratSub(a: Rational, b: Rational): Rational {
+  return fromBigInt(
+    BigInt(a.num) * BigInt(b.den) - BigInt(b.num) * BigInt(a.den),
+    BigInt(a.den) * BigInt(b.den),
+  );
+}
+
+export function ratDiv(a: Rational, b: Rational): Rational {
+  if (b.num === 0) throw new Error("Cannot divide a rational by zero");
+  return fromBigInt(
+    BigInt(a.num) * BigInt(b.den),
+    BigInt(a.den) * BigInt(b.num),
+  );
+}
+
 export function ratEq(a: Rational, b: Rational): boolean {
   return ratCmp(a, b) === 0;
 }
