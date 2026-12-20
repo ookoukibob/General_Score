@@ -17,10 +17,11 @@ General Score (GS) is an early-stage interactive score editor and open music-rep
 - Versioned General Score v1 JSON codec.
 - Limited MusicXML `score-partwise` import/export with explicit rejection and loss reporting.
 - Bounded score history with success-only operation dispatch.
+- Foundational v1 editing: fill an existing rest with a note, delete noteheads, add chord tones, adjust note duration against adjacent rests, and split events into equal-duration attacks.
 
 ## Project status
 
-This is an early editor prototype, not a finished notation editor. It does not yet provide arbitrary note insertion/deletion, advanced rhythmic editing, MIDI/Guitar Pro/MXL import, ZIP asset bundles, or desktop packaging. MusicXML support is deliberately limited; see [GENERAL_SCORE_ARCHITECTURE.md](GENERAL_SCORE_ARCHITECTURE.md) and [GENERAL_SCORE_FORMAT.md](GENERAL_SCORE_FORMAT.md).
+This is an early editor prototype, not a finished notation editor. Note entry is currently constrained to existing rests; duration increases consume only contiguous following rests; split segments are separate attacks and do not imply ties. Free-position insertion, unrestricted rhythmic reflow, advanced notation semantics, MIDI/Guitar Pro/MXL import, ZIP asset bundles, and desktop packaging remain future work. MusicXML support is deliberately limited; see [GENERAL_SCORE_ARCHITECTURE.md](GENERAL_SCORE_ARCHITECTURE.md) and [GENERAL_SCORE_FORMAT.md](GENERAL_SCORE_FORMAT.md).
 
 ## Development
 
