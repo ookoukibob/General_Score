@@ -11,6 +11,7 @@ import {
   FolderOpen,
   Guitar,
   Layers,
+  Keyboard,
   MoreHorizontal,
   Music2,
   Plus,
@@ -25,6 +26,8 @@ import {
 import { AlphaTabView } from "@/components/alphatab-view";
 import { addString, findNote, listCandidates, moveFingering, moveString, removeString, setMeta, setPitch, updateString, type OpResult } from "@/gs/operations";
 import { addChordTone, addNoteToRest, addPart, addVoice, findEvent, removeNote, removePart, removeVoice, renamePart, setEventDuration, splitEvent } from "@/gs/editing";
+import { findVoiceCursorIndex, listVoiceCursorPositions, type VoiceCursorPosition } from "@/gs/navigation";
+import { entryDurationForKey, entryDurationName, pitchForLetter } from "@/gs/keyboard";
 import { bassStandard, guitarStandard, ukuleleReentrant } from "@/gs/instrument";
 import { rat } from "@/gs/rational";
 import { createDemoScore } from "@/gs/demo";
@@ -52,6 +55,10 @@ function Home() {
   const [selectedRestEventId, setSelectedRestEventId] = useState("");
   const [restPitchDraft, setRestPitchDraft] = useState("C4");
   const [restDurationDraft, setRestDurationDraft] = useState("rest");
+  const [noteInputMode, setNoteInputMode] = useState(false);
+  const [entryDuration, setEntryDuration] = useState("1/4");
+  const [entryOctave, setEntryOctave] = useState(4);
+  const [pendingAlter, setPendingAlter] = useState<-1 | 0 | 1 | null>(null);
   const [chordPitchDraft, setChordPitchDraft] = useState("G4");
   const [notice, setNotice] = useState("Your score is local to this session until you export it.");
   const [titleDraft, setTitleDraft] = useState(score.title);
@@ -78,6 +85,12 @@ function Home() {
   const selectedNote = selectedLocation?.note ?? null;
   const selectedRestLocation = selectedRestEventId ? findEvent(score, selectedRestEventId) : null;
   const selectedRest = selectedRestLocation?.event.kind === "rest" ? selectedRestLocation.event : null;
+  const cursorPositions = useMemo(
+    () => (part ? listVoiceCursorPositions(part, safeVoiceIndex) : []),
+    [part, safeVoiceIndex],
+  );
+  const selectedCursorEventId = selectedLocation?.event.id ?? selectedRestLocation?.event.id ?? "";
+  const selectedCursorIndex = findVoiceCursorIndex(cursorPositions, selectedCursorEventId);
   const candidates = selectedNote ? listCandidates(score, selectedNote.id) : [];
   const noteCount = score.parts.reduce(
     (total, scorePart) =>
@@ -110,20 +123,43 @@ function Home() {
     return result.history.present;
   }
 
+  function focusCursorPosition(position: VoiceCursorPosition | undefined, sourceScore: Score = score) {
+    if (!position) return;
+    if (position.kind === "note") {
+      setSelectedNoteId(position.noteId);
+      setSelectedRestEventId("");
+      const event = findEvent(sourceScore, position.eventId)?.event;
+      const note = findNote(sourceScore, position.noteId)?.note;
+      if (event) setEntryDuration(event.duration.num + "/" + event.duration.den);
+      if (note) setEntryOctave(note.pitch.octave);
+      return;
+    }
+    setSelectedNoteId("");
+    setSelectedRestEventId(position.eventId);
+    setRestDurationDraft("rest");
+  }
+
   function focusVoice(targetPart: typeof part, voiceIndex: number) {
     if (!targetPart) return;
     setActiveVoiceIndex(voiceIndex);
-    const events = targetPart.measures[0]?.voices[voiceIndex]?.events ?? [];
-    const firstNoteEvent = events.find((event) => event.kind === "notes");
-    if (firstNoteEvent?.kind === "notes" && firstNoteEvent.notes[0]) {
-      setSelectedNoteId(firstNoteEvent.notes[0].id);
+    const first = listVoiceCursorPositions(targetPart, voiceIndex)[0];
+    if (!first) {
+      setSelectedNoteId("");
       setSelectedRestEventId("");
       return;
     }
-    const firstRest = events.find((event) => event.kind === "rest");
-    setSelectedNoteId("");
-    setSelectedRestEventId(firstRest?.kind === "rest" ? firstRest.id : "");
-    setRestDurationDraft("rest");
+    if (first.kind === "note") {
+      const event = targetPart.measures[first.measureIndex]?.voices[voiceIndex]?.events[first.eventIndex];
+      const note = event?.kind === "notes" ? event.notes.find((item) => item.id === first.noteId) : undefined;
+      setSelectedNoteId(first.noteId);
+      setSelectedRestEventId("");
+      if (event) setEntryDuration(event.duration.num + "/" + event.duration.den);
+      if (note) setEntryOctave(note.pitch.octave);
+    } else {
+      setSelectedNoteId("");
+      setSelectedRestEventId(first.eventId);
+      setRestDurationDraft("rest");
+    }
   }
 
   function handleAddPart() {
@@ -184,13 +220,201 @@ function Home() {
     setNotice("Score title updated.");
   }
 
-  function handlePitchStep(direction: -1 | 1) {
-    if (!selectedNote) return;
+  function handlePitchStep(delta: number) {
+    if (!selectedNote) {
+      setEntryOctave((current) => Math.max(0, Math.min(8, current + Math.sign(delta))));
+      return;
+    }
     const nextPitch = spellNear(
       selectedNote.pitch,
-      midiOf(selectedNote.pitch) + direction,
+      midiOf(selectedNote.pitch) + delta,
     );
     applyOperation((current) => setPitch(current, selectedNote.id, nextPitch));
+  }
+
+  function moveVoiceCursor(direction: -1 | 1) {
+    if (cursorPositions.length === 0) return;
+    const baseIndex = selectedCursorIndex >= 0
+      ? selectedCursorIndex
+      : direction > 0 ? -1 : cursorPositions.length;
+    const nextIndex = Math.max(0, Math.min(cursorPositions.length - 1, baseIndex + direction));
+    if (nextIndex === baseIndex) return;
+    focusCursorPosition(cursorPositions[nextIndex]);
+  }
+
+  function moveVoiceCursorToEdge(edge: "first" | "last") {
+    const position = edge === "first" ? cursorPositions[0] : cursorPositions[cursorPositions.length - 1];
+    focusCursorPosition(position);
+  }
+
+  function handlePitchEntry(letter: string, addToChord: boolean) {
+    if (!part) return;
+    const noteLocation = selectedLocation?.part.id === part.id &&
+      selectedLocation.voiceIndex === safeVoiceIndex
+      ? selectedLocation
+      : null;
+    const restLocation = selectedRestLocation?.part.id === part.id &&
+      selectedRestLocation.voiceIndex === safeVoiceIndex &&
+      selectedRestLocation.event.kind === "rest"
+      ? selectedRestLocation
+      : null;
+    const octave = noteLocation?.note.pitch.octave ?? entryOctave;
+    const pitch = pitchForLetter(letter, octave, pendingAlter ?? 0);
+    if (!pitch) return;
+
+    if (noteLocation) {
+      if (addToChord) {
+        const updated = applyOperation((current) => addChordTone(current, noteLocation.event.id, pitch));
+        if (updated) {
+          const event = findEvent(updated, noteLocation.event.id)?.event;
+          if (event?.kind === "notes") setSelectedNoteId(event.notes[event.notes.length - 1]?.id ?? "");
+          setSelectedRestEventId("");
+          setEntryOctave(octave);
+          setPendingAlter(null);
+        }
+        return;
+      }
+      const updated = applyOperation((current) => setPitch(current, noteLocation.note.id, pitch));
+      if (updated) {
+        const nextPart = updated.parts.find((item) => item.id === part.id);
+        if (nextPart) {
+          const positions = listVoiceCursorPositions(nextPart, safeVoiceIndex);
+          const index = findVoiceCursorIndex(positions, noteLocation.event.id);
+          focusCursorPosition(positions[index + 1] ?? positions[index], updated);
+        }
+        setEntryOctave(octave);
+        setPendingAlter(null);
+      }
+      return;
+    }
+
+    if (restLocation) {
+      const restId = restLocation.event.id;
+      const [numerator, denominator] = entryDuration.split("/").map(Number);
+      const updated = applyOperation((current) => addNoteToRest(
+        current,
+        restId,
+        pitch,
+        rat(numerator, denominator),
+      ));
+      if (!updated) return;
+      const nextPart = updated.parts.find((item) => item.id === part.id);
+      if (nextPart) {
+        const positions = listVoiceCursorPositions(nextPart, safeVoiceIndex);
+        const index = findVoiceCursorIndex(positions, restId);
+        focusCursorPosition(positions[index + 1] ?? positions[index], updated);
+      }
+      setEntryOctave(octave);
+      setPendingAlter(null);
+      return;
+    }
+
+    setNotice("Select a note or rest in the active voice before entering a pitch.");
+  }
+
+  function handleDurationShortcut(key: string) {
+    const duration = entryDurationForKey(key);
+    if (!duration) return;
+    const value = duration.num + "/" + duration.den;
+    const activeNote = selectedLocation?.part.id === part?.id &&
+      selectedLocation.voiceIndex === safeVoiceIndex
+      ? selectedLocation
+      : null;
+    if (activeNote) {
+      const updated = applyOperation((current) => setEventDuration(current, activeNote.event.id, duration));
+      if (updated) setEntryDuration(value);
+      return;
+    }
+    setEntryDuration(value);
+    setNotice("Next note duration: " + entryDurationName(value) + ".");
+  }
+
+  function toggleNoteInputMode() {
+    const next = !noteInputMode;
+    setNoteInputMode(next);
+    setPendingAlter(null);
+    setNotice(next ? "Keyboard note input enabled." : "Keyboard note input disabled.");
+  }
+
+  function handleEditorKeyDown(event: KeyboardEvent<HTMLElement>) {
+    const target = event.target as HTMLElement;
+    if (target.closest("input, textarea, select, [contenteditable='true']")) return;
+
+    const key = event.key;
+    const lowerKey = key.toLowerCase();
+    const command = event.metaKey || event.ctrlKey;
+
+    if (command && lowerKey === "z") {
+      event.preventDefault();
+      if (event.shiftKey) {
+        setHistory(redoScore(history));
+        setNotice("Redo completed.");
+      } else {
+        setHistory(undoScore(history));
+        setNotice("Undo completed.");
+      }
+      return;
+    }
+    if (command && lowerKey === "y") {
+      event.preventDefault();
+      setHistory(redoScore(history));
+      setNotice("Redo completed.");
+      return;
+    }
+    if (command || event.altKey) return;
+
+    if (lowerKey === "n" && !event.shiftKey) {
+      event.preventDefault();
+      toggleNoteInputMode();
+      return;
+    }
+    if (key === "Escape" && noteInputMode) {
+      event.preventDefault();
+      setNoteInputMode(false);
+      setPendingAlter(null);
+      setNotice("Keyboard note input disabled.");
+      return;
+    }
+    if (key === "ArrowLeft" || key === "ArrowRight") {
+      event.preventDefault();
+      moveVoiceCursor(key === "ArrowRight" ? 1 : -1);
+      return;
+    }
+    if (key === "Home" || key === "End") {
+      event.preventDefault();
+      moveVoiceCursorToEdge(key === "Home" ? "first" : "last");
+      return;
+    }
+    if (!noteInputMode) return;
+
+    if (key === "ArrowUp" || key === "ArrowDown") {
+      event.preventDefault();
+      handlePitchStep((key === "ArrowUp" ? 1 : -1) * (event.shiftKey ? 12 : 1));
+      return;
+    }
+    if (/^[1-7]$/.test(key)) {
+      event.preventDefault();
+      handleDurationShortcut(key);
+      return;
+    }
+    if (key === "-" || key === "+" || key === "=") {
+      event.preventDefault();
+      const alter = key === "-" ? -1 : key === "+" ? 1 : 0;
+      setPendingAlter(alter);
+      setNotice(alter < 0 ? "Flat armed." : alter > 0 ? "Sharp armed." : "Natural armed.");
+      return;
+    }
+    if (/^[a-g]$/i.test(key)) {
+      event.preventDefault();
+      handlePitchEntry(key, event.shiftKey);
+      return;
+    }
+    if (key === "Backspace" || key === "Delete") {
+      if (selectedNote) {
+        event.preventDefault();
+        handleDeleteSelectedNote();
+      }
+    }
   }
 
   function handleDurationChange(value: string) {
@@ -508,7 +732,17 @@ function Home() {
           </div>
         </aside>
 
-        <section className="editor-column">
+        <section
+          className="editor-column"
+          tabIndex={0}
+          onKeyDown={handleEditorKeyDown}
+          onPointerDown={(event) => {
+            const target = event.target as HTMLElement;
+            if (!target.closest("input, textarea, select, button, [contenteditable='true']")) {
+              event.currentTarget.focus();
+            }
+          }}
+        >
           <div className="editor-toolbar">
             <div className="breadcrumb">
               <span>Scores</span><ChevronRight size={13} /><strong>{score.title}</strong>
@@ -598,6 +832,27 @@ function Home() {
                     <option key={index} value={index}>Voice {index + 1}</option>
                   ))}
                 </select>
+                <button
+                  type="button"
+                  className={"voice-action note-input-toggle" + (noteInputMode ? " active" : "")}
+                  aria-pressed={noteInputMode}
+                  onClick={toggleNoteInputMode}
+                >
+                  <Keyboard size={12} /> {noteInputMode ? "Input on" : "Input"}
+                </button>
+                <select
+                  className="voice-select octave-select"
+                  aria-label="Note entry octave"
+                  value={entryOctave}
+                  onChange={(event) => setEntryOctave(Number(event.currentTarget.value))}
+                >
+                  {Array.from({ length: 9 }, (_, index) => index).map((octave) => (
+                    <option key={octave} value={octave}>Octave {octave}</option>
+                  ))}
+                </select>
+                <span className="entry-duration-pill" title="Current note-entry duration">
+                  {entryDurationName(entryDuration)}
+                </span>
                 <button type="button" className="voice-action" onClick={handleAddVoice}>
                   <Plus size={12} /> Add voice
                 </button>
@@ -610,6 +865,12 @@ function Home() {
                   <Trash2 size={12} /> Remove
                 </button>
               </div>
+            </div>
+            <div className={"keyboard-hint" + (noteInputMode ? " enabled" : "")} aria-live="polite">
+              <span className="keyboard-hint-state">{noteInputMode ? "INPUT ON" : "INPUT OFF"}</span>
+              {noteInputMode
+                ? "A–G enter or repitch · Shift+A–G add chord tone · 1–7 duration · − flat / + sharp / = natural · ←/→ move · ↑/↓ pitch · Esc exit"
+                : "Press N or click Input to enable note entry. ←/→ moves the cursor; text fields keep their normal shortcuts."}
             </div>
             <div className="note-lane-scroll">
               {part.measures.map((measure, measureIndex) => {
@@ -794,7 +1055,7 @@ function Home() {
                     id="note-duration"
                     className="string-pitch-input"
                     value={selectedLocation?.event.duration.num + "/" + selectedLocation?.event.duration.den}
-                    onChange={(event) => handleDurationChange(event.currentTarget.value)}
+                    onChange={(event) => { setEntryDuration(event.currentTarget.value); handleDurationChange(event.currentTarget.value); }}
                   >
                     <option value="1/1">Whole</option>
                     <option value="1/2">Half</option>
