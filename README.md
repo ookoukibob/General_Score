@@ -18,8 +18,7 @@ General Score (GS) is an early-stage interactive score editor and open music-rep
 - Limited MusicXML `score-partwise` import/export with explicit rejection and loss reporting.
 - Bounded score history with success-only operation dispatch.
 - Foundational v1 editing: fill all or part of an existing rest with a note, delete noteheads, add chord tones, adjust note duration against adjacent rests, and split events into equal-duration attacks.
-- Part and voice editing: create the first part from an empty score, add/remove/rename parts, and add/remove independent voices across all measures.
-- Part and voice editing: add/remove/rename parts, add/remove independent voices across all measures, and initialize new parts/voices with valid full-measure rests.
+- Part and voice editing: create the first part from an empty score, add/remove/rename parts, add/remove independent voices across all measures, and initialize new parts/voices with valid full-measure rests.
 
 ## Project status
 
