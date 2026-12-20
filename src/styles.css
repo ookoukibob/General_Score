@@ -124,6 +124,9 @@ button:focus-visible, input:focus-visible {
 .part-state { height: 6px; width: 6px; border-radius: 50%; background: #7e9c88; }
 .add-part-button { height: 31px; display: inline-flex; align-items: center; gap: 7px; margin: 7px 0 0 35px; padding: 0 8px; border: 0; background: transparent; color: #8b958f; font-size: 10px; }
 .add-part-button:hover { color: var(--color-accent); }
+.part-add-controls { display: flex; align-items: center; gap: 4px; margin-left: 34px; }
+.part-add-select { min-width: 0; width: 88px; height: 29px; padding: 0 5px; border: 1px solid #e1e6df; border-radius: 5px; background: #fff; color: #65756c; font-size: 8px; }
+.part-add-controls .add-part-button { margin: 0; padding: 0 5px; white-space: nowrap; }
 .rail-navigation { border-bottom: 0; }
 .nav-item { display: flex; height: 35px; align-items: center; gap: 10px; padding: 0 9px; color: #718078; font-size: 10px; border-radius: 7px; }
 .nav-item.active { background: #edf0eb; color: #34493e; font-weight: 700; }
@@ -183,6 +186,12 @@ button:focus-visible, input:focus-visible {
 .note-lane-heading > div { display: flex; flex-direction: column; gap: 5px; }
 .note-lane-heading strong { font-size: 11px; }
 .note-lane-caption { color: #9aa39c; font-size: 9px; }
+.voice-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 5px; }
+.voice-select { height: 28px; min-width: 82px; padding: 0 7px; border: 1px solid #dfe5de; border-radius: 5px; background: white; color: #5d7164; font-size: 8px; }
+.voice-action { min-height: 28px; display: inline-flex; align-items: center; justify-content: center; gap: 5px; padding: 0 8px; border: 1px solid #dfe5de; border-radius: 5px; background: white; color: #63766a; font-size: 8px; }
+.voice-action:hover:not(:disabled) { border-color: #b9cdbd; background: #f4f8f4; color: #385b43; }
+.voice-action.danger { color: #9b6b5c; }
+.voice-action.danger:hover:not(:disabled) { border-color: #e4c9bf; background: #fbf3ef; color: #a44d37; }
 .note-lane-scroll { display: flex; gap: 10px; overflow-x: auto; padding-bottom: 5px; }
 .measure-lane { flex: 0 0 auto; min-width: 156px; border: 1px solid #e1e6df; background: rgba(255,255,255,.65); border-radius: 8px; padding: 8px; }
 .measure-label { display: block; margin: 0 0 7px 2px; color: #9aa49c; font-size: 7px; letter-spacing: .12em; font-weight: 800; }
@@ -226,6 +235,10 @@ button:focus-visible, input:focus-visible {
 .add-string-button { margin-top: 11px; width: 100%; height: 31px; display: flex; justify-content: center; align-items: center; gap: 7px; border: 1px dashed #ccd8ce; border-radius: 6px; background: #f5f8f4; color: #557360; font-size: 9px; font-weight: 700; }
 .add-string-button:hover { border-color: #9fbaa7; background: #edf4ee; }
 .inspector-footnote { color: #99a39b; font-size: 8px; line-height: 1.5; margin: 9px 0 0; }
+.part-name-label { display: block; margin: 14px 0 6px; }
+.part-name-input { margin-bottom: 4px; }
+.remove-part-button { margin-top: 12px; width: 100%; height: 30px; display: flex; align-items: center; justify-content: center; gap: 7px; border: 1px solid #eadbd5; border-radius: 5px; background: #fffaf8; color: #a16b5a; font-size: 8px; }
+.remove-part-button:hover:not(:disabled) { border-color: #dfbfb4; background: #fbf0eb; color: #9d4e37; }
 .note-inspector-section { padding-top: 16px; }
 .selected-note-title { display: flex; gap: 11px; align-items: center; margin: 13px 0; }
 .selected-note-pitch { height: 42px; min-width: 50px; padding: 0 9px; display: grid; place-items: center; border-radius: 8px; background: #f5ebe5; border: 1px solid #ebd9ce; color: #a7553d; font-size: 14px; font-weight: 800; }
