@@ -6,9 +6,9 @@
 
 ## 1. Executive summary
 
-The v1 model stores each voice as an ordered array of events. Event duration is exact, but event position is implicit: the next event begins when the previous event ends. Each voice is also expected to fill its measure exactly.
+The v1 model stores each measure's voices as an ordered array of independent event streams. It therefore can represent multiple simultaneous sequential voices, including separate note/rest patterns. Within each voice, however, event position is implicit: the next event begins when the previous event ends, and each voice must fill its measure exactly. Voice correspondence across measures is positional by array index; there is no persistent voice identity.
 
-That representation is useful for the first prototype, but it cannot faithfully represent simultaneous voices, independent rests, pickups, tied note segments, grace notes, or timed directions. These are not UI features that can be safely layered on top. They require a more expressive canonical timeline.
+This is sufficient for basic polyphonic parts, but it cannot represent same-voice overlaps, intentional gaps, pickups, or persistent staff/voice identity. It also lacks ties, tuplets, grace notes, and time-anchored directions. Those are not UI features that can be safely layered on top. They require a more expressive canonical timeline.
 
 This RFC proposes the following direction:
 
@@ -30,18 +30,18 @@ Current v1 shape, simplified:
     Event = NoteEvent | RestEvent
     NoteEvent = { id, duration, notes[] }
 
-The array order acts as a hidden cursor. For events with durations d1, d2, ..., the onset of event n is the sum of all earlier durations. This gives no explicit place to put an event at a known time without inserting artificial rests or splitting the voice.
+The array order in each voice acts as a hidden cursor. For events with durations d1, d2, ..., the onset of event n is the sum of all earlier durations. Separate voice arrays can run simultaneously, but this gives no explicit place to put an event at a known offset within a voice without inserting rests or splitting events. A voice also has no stable cross-measure ID: the v1 editor correlates voice slots by array index and validates a consistent voice count.
 
 Consequences:
 
-- Two events in one voice cannot overlap or begin independently.
+- Separate voices can run independently and simultaneously, but two events in one voice cannot overlap or begin independently.
 - A MusicXML backup or forward cannot be represented without flattening or rejecting the score.
 - Every voice must sum to exactly the nominal measure length, so an incomplete pickup measure has no honest representation.
 - A tie has no stable relationship between its source and destination noteheads.
 - Tuplet membership and written ratio are not represented even when the actual duration could be expressed rationally.
 - Grace notes cannot be represented without assigning them ordinary metric duration.
 - Tempo and dynamics have no canonical position in the score.
-- A chord is representable, but two independent simultaneous rhythms are not.
+- A chord is representable, and separate voice streams can carry independent simultaneous rhythms; arbitrary onset placement and intentional gaps within a voice are not representable.
 
 Adding booleans such as isTied, isTuplet, or isGrace to the current event shape would not solve these problems. The underlying timeline and identity model must change first.
 
