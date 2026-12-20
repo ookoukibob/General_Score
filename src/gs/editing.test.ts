@@ -15,6 +15,8 @@ import {
 } from "./editing.ts";
 import { createDemoScore } from "./demo.ts";
 import { bassStandard } from "./instrument.ts";
+import { exportAlphaTex } from "./alphatex.ts";
+import { parseGsJson, serializeGsJson } from "./format.ts";
 import { parsePitch } from "./pitch.ts";
 import { rat } from "./rational.ts";
 import { validateScore } from "./validate.ts";
@@ -235,4 +237,32 @@ test("v1 validation rejects a part whose voice count changes between measures", 
     }],
   };
   assert.ok(validateScore(malformed).some((issue) => issue.code === "inconsistent-voice-count"));
+});
+
+
+test("multi-voice v1 parts remain exportable through the alphaTex projection", () => {
+  const score = createDemoScore();
+  const added = addVoice(score, "part-guitar");
+  assert.equal(added.ok, true);
+  if (!added.ok) return;
+  const projection = exportAlphaTex(added.score, "all");
+  assert.ok(projection.tex, projection.report.items.map((item) => item.detail).join("; "));
+  assert.deepEqual(validateScore(added.score), []);
+});
+
+test("part and voice edits survive strict GS v1 JSON round-trip", () => {
+  const score = createDemoScore();
+  const withVoice = addVoice(score, "part-guitar");
+  assert.equal(withVoice.ok, true);
+  if (!withVoice.ok) return;
+  const withPart = addPart(withVoice.score, { instrument: bassStandard(), name: "Bass" });
+  assert.equal(withPart.ok, true);
+  if (!withPart.ok) return;
+  const parsed = parseGsJson(serializeGsJson(withPart.score));
+  assert.equal(parsed.ok, true);
+  if (!parsed.ok) return;
+  assert.equal(parsed.score.parts.length, 2);
+  assert.equal(parsed.score.parts[0].measures[0].voices.length, 2);
+  assert.equal(parsed.score.parts[1].measures[0].voices.length, 1);
+  assert.deepEqual(validateScore(parsed.score), []);
 });
