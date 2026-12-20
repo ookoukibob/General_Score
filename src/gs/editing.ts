@@ -1,6 +1,6 @@
-import type { Event, NoteEvent, Part, Score } from "./model.ts";
+import type { Clef, Event, JianpuDirective, NoteEvent, Part, Score, StringInstrument } from "./model.ts";
 import type { SpelledPitch } from "./pitch.ts";
-import { rat, ratAdd, ratCmp, ratDiv, ratEq, ratSub, type Rational } from "./rational.ts";
+import { measureLength, rat, ratAdd, ratCmp, ratDiv, ratEq, ratSub, type Rational } from "./rational.ts";
 import { anchorFromEvent, resolveEvent, type HandAnchor } from "./tab.ts";
 import {
   findNote,
@@ -449,4 +449,209 @@ export function addChordTone(
     true,
     true,
   );
+}
+
+
+export type AddPartOptions = {
+  name?: string;
+  instrument: StringInstrument;
+  /** Copy key/meter maps from this part; defaults to the first existing part. */
+  sourcePartId?: string;
+  clef?: Clef;
+  jianpu?: JianpuDirective;
+};
+
+/**
+ * Add a part with one voice in every measure. Its initial voice is an explicit
+ * full-measure rest, so the new part is valid and can immediately receive notes.
+ */
+export function addPart(score: Score, options: AddPartOptions): OpResult {
+  const op = "add-part";
+  const name = options.name?.trim() || options.instrument.name.trim();
+  if (!name) {
+    return failure(op, { code: "empty-part-name" }, "声部名称不能为空。");
+  }
+
+  const used = allIds(score);
+  const source = options.sourcePartId
+    ? score.parts.find((part) => part.id === options.sourcePartId)
+    : score.parts[0];
+  if (options.sourcePartId && !source) {
+    return failure(op, { code: "unknown-part" }, "找不到用于复制小节结构的参考声部。");
+  }
+
+  const partId = uniqueId(used, "part");
+  const instrumentId = uniqueId(used, partId + "-instrument");
+  const instrument: StringInstrument = {
+    ...options.instrument,
+    id: instrumentId,
+    strings: options.instrument.strings.map((string) => ({
+      ...string,
+      id: uniqueId(used, partId + "-string-" + string.id),
+      open: { ...string.open },
+    })),
+  };
+
+  const sourceMeasures = source?.measures.length
+    ? source.measures
+    : [{
+        id: "template-measure",
+        key: { fifths: 0, mode: "major" as const },
+        time: { beats: 4, beatUnit: 4 },
+        voices: [],
+      }];
+
+  const measures = sourceMeasures.map((template, index) => {
+    const measureId = uniqueId(used, partId + "-measure-" + (index + 1));
+    const voiceId = uniqueId(used, partId + "-voice-" + (index + 1) + "-1");
+    const restId = uniqueId(used, voiceId + "-rest");
+    return {
+      id: measureId,
+      key: { ...template.key },
+      time: { ...template.time },
+      voices: [{
+        id: voiceId,
+        events: [{
+          kind: "rest" as const,
+          id: restId,
+          duration: measureLength(template.time.beats, template.time.beatUnit),
+        }],
+      }],
+    };
+  });
+
+  const part: Part = {
+    id: partId,
+    name,
+    instrument,
+    clef: options.clef ?? source?.clef ?? { sign: "G", line: 2 },
+    jianpu: options.jianpu ?? source?.jianpu ?? {
+      policy: { kind: "movable-do-major" },
+      referenceOctave: 4,
+    },
+    measures,
+  };
+  return success("add-part", "已添加声部“" + name + "”，并为每小节建立完整休止符声部。", {
+    ...score,
+    parts: [...score.parts, part],
+  });
+}
+
+/** Remove a part without allowing a score to become structurally empty. */
+export function removePart(score: Score, partId: string): OpResult {
+  const op = "remove-part";
+  const index = score.parts.findIndex((part) => part.id === partId);
+  if (index < 0) {
+    return failure(op, { code: "unknown-part" }, "找不到要删除的声部。");
+  }
+  if (score.parts.length <= 1) {
+    return failure(op, { code: "last-part" }, "乐谱至少需要保留一个声部。");
+  }
+  const removed = score.parts[index];
+  return success(op, "已删除声部“" + removed.name + "”。", {
+    ...score,
+    parts: score.parts.filter((part) => part.id !== partId),
+  });
+}
+
+/** Rename a part without modifying its instrument or notation data. */
+export function renamePart(score: Score, partId: string, name: string): OpResult {
+  const op = "rename-part";
+  const part = score.parts.find((item) => item.id === partId);
+  if (!part) {
+    return failure(op, { code: "unknown-part" }, "找不到要重命名的声部。");
+  }
+  const trimmed = name.trim();
+  if (!trimmed) {
+    return failure(op, { code: "empty-part-name" }, "声部名称不能为空。");
+  }
+  if (trimmed === part.name) {
+    return success(op, "声部名称没有变化。", score);
+  }
+  return success(op, "声部已重命名为“" + trimmed + "”。", {
+    ...score,
+    parts: score.parts.map((item) => item.id === partId ? { ...item, name: trimmed } : item),
+  });
+}
+
+/**
+ * Add a new independent voice to every measure in a part. v1 has no stable
+ * cross-measure voice identity; array position is the correspondence key.
+ */
+export function addVoice(score: Score, partId: string): OpResult {
+  const op = "add-voice";
+  const partIndex = score.parts.findIndex((part) => part.id === partId);
+  const part = score.parts[partIndex];
+  if (!part) {
+    return failure(op, { code: "unknown-part" }, "找不到要添加声部的乐器。");
+  }
+  if (part.measures.length === 0) {
+    return failure(op, { code: "empty-part" }, "该乐器还没有小节，无法创建完整声部。");
+  }
+  const expectedCount = part.measures[0].voices.length;
+  if (part.measures.some((measure) => measure.voices.length !== expectedCount)) {
+    return failure(op, { code: "inconsistent-voice-count" }, "各小节的声部数量不一致，不能安全添加声部。");
+  }
+
+  const used = allIds(score);
+  const newVoiceIndex = expectedCount + 1;
+  const measures = part.measures.map((measure, index) => {
+    const voiceId = uniqueId(used, partId + "-voice-" + (index + 1) + "-" + newVoiceIndex);
+    const restId = uniqueId(used, voiceId + "-rest");
+    return {
+      ...measure,
+      voices: [
+        ...measure.voices,
+        {
+          id: voiceId,
+          events: [{
+            kind: "rest" as const,
+            id: restId,
+            duration: measureLength(measure.time.beats, measure.time.beatUnit),
+          }],
+        },
+      ],
+    };
+  });
+  const parts = score.parts.slice();
+  parts[partIndex] = { ...part, measures };
+  return success("add-voice", "已添加第 " + newVoiceIndex + " 声部，初始内容为各小节的整小节休止符。", {
+    ...score,
+    parts,
+  });
+}
+
+/** Remove the same voice index from each measure, retaining at least one voice. */
+export function removeVoice(score: Score, partId: string, voiceIndex: number): OpResult {
+  const op = "remove-voice";
+  const partIndex = score.parts.findIndex((part) => part.id === partId);
+  const part = score.parts[partIndex];
+  if (!part) {
+    return failure(op, { code: "unknown-part" }, "找不到要编辑的乐器。");
+  }
+  if (!Number.isSafeInteger(voiceIndex) || voiceIndex < 0) {
+    return failure(op, { code: "unknown-voice", voiceIndex }, "声部索引无效。");
+  }
+  if (part.measures.length === 0 || part.measures.some((measure) => voiceIndex >= measure.voices.length)) {
+    return failure(op, { code: "unknown-voice", voiceIndex }, "找不到这个声部。");
+  }
+  const voiceCount = part.measures[0].voices.length;
+  if (part.measures.some((measure) => measure.voices.length !== voiceCount)) {
+    return failure(op, { code: "inconsistent-voice-count" }, "各小节的声部数量不一致，不能安全删除声部。");
+  }
+  if (voiceCount <= 1) {
+    return failure(op, { code: "last-voice" }, "每个乐器至少需要保留一个声部。");
+  }
+
+  const removedIds = part.measures.map((measure) => measure.voices[voiceIndex].id);
+  const measures = part.measures.map((measure) => ({
+    ...measure,
+    voices: measure.voices.filter((_, index) => index !== voiceIndex),
+  }));
+  const parts = score.parts.slice();
+  parts[partIndex] = { ...part, measures };
+  return success("remove-voice", "已删除第 " + (voiceIndex + 1) + " 声部（" + removedIds.length + " 个小节流）。", {
+    ...score,
+    parts,
+  });
 }
