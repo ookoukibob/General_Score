@@ -20,7 +20,8 @@ General Score is an interactive score editor and an open music representation. T
 | `musicxml.ts` | Explicitly limited MusicXML import/export adapter |
 | `alphatex.ts` | alphaTab display projection for staff, numbered notation, and TAB |
 | `format.ts` | Strict versioned General Score JSON document codec |
-| `history.ts` | Bounded UI-independent undo/redo plus success-only operation dispatch |\n| `projections.ts` | Read-only staff, jianpu, and TAB projections from the same canonical events |
+| `history.ts` | Bounded UI-independent undo/redo plus success-only operation dispatch |
+| `projections.ts` | Read-only staff, jianpu, and TAB projections from the same canonical events |
 | `src/components/alphatab-view.tsx` | Browser-only alphaTab lifecycle, rendering, and playback controls |
 | `src/routes/index.tsx` | First editor workspace: document IO, views, note inspector, and string configuration |
 
@@ -40,7 +41,7 @@ General Score is an interactive score editor and an open music representation. T
 
 The current MusicXML adapter accepts `score-partwise` with one sequential voice and one staff per part. It rejects `backup`/`forward`, multiple voices/staves, grace notes, unpitched notes, invalid durations, unsupported time/key/clef structures, and mid-score tuning changes that this IR cannot represent. It preserves string/fret assignments only when they resolve to a configured string and reproduce the note's sounding pitch.
 
-MusicXML is not yet a complete interchange implementation. MXL ZIP containers, MIDI, Guitar Pro, MusicXML ties/tuplets/lyrics/dynamics/tempo, and multi-staff layouts remain future adapters or model work.
+MusicXML is not yet a complete interchange implementation. MXL ZIP containers, MIDI, Guitar Pro, MusicXML ties/tuplets/lyrics/dynamics/tempo, and multi-staff layouts remain future adapters or model work. The importer now has a real Finale 27 regression fixture for the public-domain *Echigo-Jishi* transcription; tests verify its 47-measure sequential event semantics, explicit lyric/direction loss reporting, and semantic export/import round trip.
 
 ## UI and renderer boundary
 
@@ -56,9 +57,9 @@ The first browser workspace supports opening/exporting GS v1 JSON, selecting par
 
 ## Next milestones
 
-1. Run the new core CI gates and resolve any failures.
-2. Add real-world MusicXML fixtures and semantic round-trip assertions.
-3. Design the event timeline needed for multiple voices, ties, tuplets, grace notes, and tempo/dynamics.
+1. [x] Run the core CI gates and resolve failures.
+2. [x] Add an external Finale 27 MusicXML fixture and semantic round-trip assertions.
+3. [ ] Design the event timeline needed for multiple voices, ties, tuplets, grace notes, and tempo/dynamics.
 4. Build an alphaTab adapter spike and verify the three notation projections against the canonical score.
 5. Implement the synchronized editor and command-based UI over the core operations/history.
 6. Add MXL, MIDI, and Guitar Pro adapters with explicit loss reports.

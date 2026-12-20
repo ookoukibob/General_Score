@@ -34,6 +34,10 @@ npm run lint
 
 The canonical core is exported from `src/gs/index.ts`. Project-specific engineering constraints are documented in [AGENTS.md](AGENTS.md).
 
+## External regression fixtures
+
+The MusicXML importer is regression-tested against the public-domain *Echigo-Jishi* transcription (47 measures, one sequential part), exported by Finale 27. The fixture provenance and attribution are documented in [src/gs/fixtures/README.md](src/gs/fixtures/README.md).
+
 ## Configuration and security
 
 Authentication is disabled by default. Runtime credentials, database URLs, and provider secrets must be supplied through server-side environment variables; never commit them to the repository. The public configuration under `config/` contains non-secret feature flags only.

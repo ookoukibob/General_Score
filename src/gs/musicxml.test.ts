@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import type { Score } from "./model.ts";
 import { exportMusicXml, importMusicXml, parseXml, soundingMidis } from "./musicxml.ts";
-import { parsePitch } from "./pitch.ts";
+import { formatPitch, parsePitch } from "./pitch.ts";
 import { rat } from "./rational.ts";
+import { validateScore } from "./validate.ts";
 
 function fixture(): Score {
   return {
@@ -165,4 +167,91 @@ test("XML parser ignores comments around the external DOCTYPE and rejects illega
   const root = parseXml("<!-- note: <!DOCTYPE is text here -->" + "<!DOCTYPE score-partwise SYSTEM \"score.dtd\">" + "<score-partwise/>");
   assert.equal(root.name, "score-partwise");
   assert.throws(() => parseXml("<score-partwise>&#1;</score-partwise>"));
+});
+
+
+function musicalSnapshot(score: Score) {
+  return {
+    title: score.title,
+    composer: score.composer,
+    parts: score.parts.map((part) => ({
+      name: part.name,
+      clef: part.clef,
+      instrument: {
+        temperament: part.instrument.temperament,
+        strings: [...part.instrument.strings]
+          .sort((a, b) => a.displayOrder - b.displayOrder)
+          .map((string) => ({
+            displayOrder: string.displayOrder,
+            open: formatPitch(string.open),
+            fretCount: string.fretCount,
+          })),
+      },
+      measures: part.measures.map((measure) => ({
+        key: measure.key,
+        time: measure.time,
+        voices: measure.voices.map((voice) =>
+          voice.events.map((event) =>
+            event.kind === "rest"
+              ? { kind: "rest", duration: event.duration }
+              : {
+                  kind: "notes",
+                  duration: event.duration,
+                  notes: event.notes.map((note) => ({
+                    pitch: formatPitch(note.pitch),
+                    fingering: note.fingering
+                      ? { stringId: note.fingering.stringId, fret: note.fingering.fret, lock: note.fingering.lock }
+                      : null,
+                  })),
+                },
+          ),
+        ),
+      })),
+    })),
+  };
+}
+
+test("real-world Echigo-Jishi MusicXML fixture preserves sequential musical semantics through a round trip", async () => {
+  const xml = await readFile(new URL("./fixtures/Echigo-Jishi.musicxml", import.meta.url), "utf8");
+  const imported = importMusicXml(xml);
+  assert.ok(imported.score, imported.report.items.map((item) => item.detail).join("\n"));
+
+  const score = imported.score;
+  assert.equal(score.title, "越後獅子");
+  assert.equal(score.composer, "");
+  assert.equal(score.parts.length, 1);
+
+  const part = score.parts[0];
+  assert.ok(part);
+  assert.equal(part.measures.length, 47);
+  assert.ok(part.measures.every((measure) => measure.voices.length === 1));
+  assert.ok(part.measures.every((measure) => measure.time.beats === 2 && measure.time.beatUnit === 4));
+
+  const events = part.measures.flatMap((measure) => measure.voices[0].events);
+  assert.equal(events.length, 169);
+  assert.equal(events.filter((event) => event.kind === "rest").length, 6);
+  assert.equal(
+    events.filter((event) => event.kind === "notes").reduce((count, event) => count + event.notes.length, 0),
+    163,
+  );
+  assert.deepEqual(
+    events.filter((event) => event.kind === "notes").slice(0, 8).map((event) => {
+      if (event.kind !== "notes") throw new Error("expected note event");
+      return formatPitch(event.notes[0].pitch);
+    }),
+    ["A4", "A4", "B4", "A4", "B4", "A4", "B4", "C5"],
+  );
+  assert.deepEqual(events[0].duration, rat(1, 8));
+  assert.deepEqual(validateScore(score), []);
+
+  // This external Finale export contains engraving/layout and lyric metadata
+  // which v1 does not represent. The importer must disclose those losses.
+  assert.ok(imported.report.items.some((item) => item.code === "measure-element-direction"));
+  assert.ok(imported.report.items.some((item) => item.code === "element-lyric"));
+
+  const exported = exportMusicXml(score);
+  assert.ok(exported.xml, exported.report.items.map((item) => item.detail).join("\n"));
+  const roundTripped = importMusicXml(exported.xml);
+  assert.ok(roundTripped.score, roundTripped.report.items.map((item) => item.detail).join("\n"));
+  assert.deepEqual(musicalSnapshot(roundTripped.score), musicalSnapshot(score));
 });
