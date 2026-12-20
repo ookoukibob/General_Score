@@ -1,0 +1,125 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  addChordTone,
+  addNoteToRest,
+  findEvent,
+  removeNote,
+  setEventDuration,
+  splitEvent,
+} from "./editing.ts";
+import { createDemoScore } from "./demo.ts";
+import { parsePitch } from "./pitch.ts";
+import { rat } from "./rational.ts";
+import { validateScore } from "./validate.ts";
+
+function firstEvent(score = createDemoScore()) {
+  return score.parts[0].measures[0].voices[0].events[0];
+}
+
+function firstNoteId(score = createDemoScore()) {
+  const event = firstEvent(score);
+  if (event.kind !== "notes") throw new Error("Expected note event");
+  return event.notes[0].id;
+}
+
+test("splitting a note event preserves measure duration and produces unique identities", () => {
+  const score = createDemoScore();
+  const event = firstEvent(score);
+  const result = splitEvent(score, event.id, 2);
+  assert.equal(result.ok, true);
+  if (!result.ok) return;
+  const events = result.score.parts[0].measures[0].voices[0].events;
+  assert.equal(events.length, 5);
+  assert.deepEqual(events.slice(0, 2).map((item) => item.duration), [rat(1, 8), rat(1, 8)]);
+  assert.deepEqual(validateScore(result.score), []);
+});
+
+test("splitting rejects invalid division counts without mutating the source", () => {
+  const score = createDemoScore();
+  const event = firstEvent(score);
+  const result = splitEvent(score, event.id, 1);
+  assert.equal(result.ok, false);
+  assert.deepEqual(firstEvent(score).duration, rat(1, 4));
+  if (!result.ok) assert.equal(result.reason.code, "invalid-subdivision");
+});
+
+test("shortening a note creates an adjacent rest and preserves the measure", () => {
+  const score = createDemoScore();
+  const event = firstEvent(score);
+  const result = setEventDuration(score, event.id, rat(1, 8));
+  assert.equal(result.ok, true);
+  if (!result.ok) return;
+  const events = result.score.parts[0].measures[0].voices[0].events;
+  assert.equal(events[0].kind, "notes");
+  assert.deepEqual(events[0].duration, rat(1, 8));
+  assert.equal(events[1].kind, "rest");
+  assert.deepEqual(events[1].duration, rat(1, 8));
+  assert.deepEqual(validateScore(result.score), []);
+});
+
+test("lengthening a note consumes the adjacent rest and restores the original duration", () => {
+  const score = createDemoScore();
+  const event = firstEvent(score);
+  const shortened = setEventDuration(score, event.id, rat(1, 8));
+  assert.equal(shortened.ok, true);
+  if (!shortened.ok) return;
+  const lengthened = setEventDuration(shortened.score, event.id, rat(1, 4));
+  assert.equal(lengthened.ok, true);
+  if (!lengthened.ok) return;
+  const events = lengthened.score.parts[0].measures[0].voices[0].events;
+  assert.deepEqual(events[0].duration, rat(1, 4));
+  assert.equal(events[1].id, "event-1-2");
+  assert.deepEqual(validateScore(lengthened.score), []);
+});
+
+test("lengthening rejects if the required following space is occupied", () => {
+  const score = createDemoScore();
+  const event = firstEvent(score);
+  const result = setEventDuration(score, event.id, rat(1, 2));
+  assert.equal(result.ok, false);
+  if (!result.ok) assert.equal(result.reason.code, "insufficient-rest");
+  assert.deepEqual(firstEvent(score).duration, rat(1, 4));
+  assert.deepEqual(validateScore(score), []);
+});
+
+test("adding a note into a rest consumes only the requested duration", () => {
+  const score = createDemoScore();
+  const first = firstEvent(score);
+  const shortened = setEventDuration(score, first.id, rat(1, 8));
+  assert.equal(shortened.ok, true);
+  if (!shortened.ok) return;
+  const rest = shortened.score.parts[0].measures[0].voices[0].events[1];
+  assert.equal(rest.kind, "rest");
+  const added = addNoteToRest(shortened.score, rest.id, parsePitch("G4"));
+  assert.equal(added.ok, true);
+  if (!added.ok) return;
+  const inserted = findEvent(added.score, rest.id);
+  assert.ok(inserted);
+  assert.equal(inserted?.event.kind, "notes");
+  assert.deepEqual(validateScore(added.score), []);
+});
+
+test("deleting the only notehead turns the event into a rest of the same duration", () => {
+  const score = createDemoScore();
+  const event = firstEvent(score);
+  const result = removeNote(score, firstNoteId(score));
+  assert.equal(result.ok, true);
+  if (!result.ok) return;
+  const converted = findEvent(result.score, event.id);
+  assert.equal(converted?.event.kind, "rest");
+  assert.deepEqual(converted?.event.duration, event.duration);
+  assert.deepEqual(validateScore(result.score), []);
+});
+
+test("adding a chord tone adds a notehead to the same rhythmic event", () => {
+  const score = createDemoScore();
+  const event = firstEvent(score);
+  const result = addChordTone(score, event.id, parsePitch("G4"));
+  assert.equal(result.ok, true);
+  if (!result.ok) return;
+  const updated = findEvent(result.score, event.id);
+  assert.equal(updated?.event.kind, "notes");
+  if (updated?.event.kind === "notes") assert.equal(updated.event.notes.length, 2);
+  assert.deepEqual(validateScore(result.score), []);
+});
