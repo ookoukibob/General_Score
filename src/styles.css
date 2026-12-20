@@ -326,3 +326,5 @@ button:focus-visible, input:focus-visible {
 }
 .empty-workspace h1 { margin: 7px 0 0; font-size: 24px; }
 .empty-workspace p { margin: 0 0 8px; color: var(--color-muted); font-size: 12px; }
+.empty-add-part-controls { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 7px 0; flex-wrap: wrap; }
+.insert-duration-label { display: block; margin: 10px 0 5px; }
