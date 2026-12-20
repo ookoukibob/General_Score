@@ -26,6 +26,9 @@ test("pitch keys preserve letter spelling and explicit accidentals", () => {
   assert.deepEqual(pitchForLetter("c", 4), { step: 0, alter: 0, octave: 4 });
   assert.deepEqual(pitchForLetter("G", 3, 1), { step: 4, alter: 1, octave: 3 });
   assert.deepEqual(pitchForLetter("B", 5, -1), { step: 6, alter: -1, octave: 5 });
+  assert.deepEqual(pitchForLetter("B", 4, undefined, -1), { step: 6, alter: -1, octave: 4 });
+  assert.deepEqual(pitchForLetter("F", 4, undefined, 1), { step: 3, alter: 1, octave: 4 });
+  assert.deepEqual(pitchForLetter("B", 4, 0, -1), { step: 6, alter: 0, octave: 4 });
   assert.equal(pitchForLetter("H", 4), null);
   assert.equal(pitchForLetter("A", 11), null);
 });

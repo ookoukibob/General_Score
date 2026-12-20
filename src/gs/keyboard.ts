@@ -1,5 +1,6 @@
 import { rat, type Rational } from "./rational.ts";
 import { STEP_NAMES, type SpelledPitch, type Step } from "./pitch.ts";
+import { keyAlterForStep } from "./staff.ts";
 
 const DURATION_KEYS: Readonly<Record<string, { num: number; den: number; name: string }>> = {
   "1": { num: 1, den: 64, name: "64th" },
@@ -28,7 +29,8 @@ export function entryDurationName(value: string): string {
 export function pitchForLetter(
   letter: string,
   octave: number,
-  alter: -1 | 0 | 1 = 0,
+  alter?: -1 | 0 | 1,
+  keyFifths = 0,
 ): SpelledPitch | null {
   const step = STEP_NAMES.indexOf(letter.toUpperCase() as (typeof STEP_NAMES)[number]);
   if (
@@ -36,7 +38,8 @@ export function pitchForLetter(
     !Number.isSafeInteger(octave) ||
     octave < -1 ||
     octave > 10 ||
-    ![-1, 0, 1].includes(alter)
+    (alter !== undefined && ![-1, 0, 1].includes(alter))
   ) return null;
-  return { step: step as Step, alter, octave };
+  const resolvedAlter = alter ?? keyAlterForStep(keyFifths, step as Step);
+  return { step: step as Step, alter: resolvedAlter, octave };
 }

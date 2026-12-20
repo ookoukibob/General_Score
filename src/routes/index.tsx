@@ -259,7 +259,9 @@ function Home() {
       ? selectedRestLocation
       : null;
     const octave = noteLocation?.note.pitch.octave ?? entryOctave;
-    const pitch = pitchForLetter(letter, octave, pendingAlter ?? 0);
+    const measureIndex = noteLocation?.measureIndex ?? restLocation?.measureIndex ?? 0;
+    const fifths = part.measures[measureIndex]?.key.fifths ?? 0;
+    const pitch = pitchForLetter(letter, octave, pendingAlter ?? undefined, fifths);
     if (!pitch) return;
 
     if (noteLocation) {
@@ -320,11 +322,6 @@ function Home() {
       selectedLocation.voiceIndex === safeVoiceIndex
       ? selectedLocation
       : null;
-    if (activeNote) {
-      const updated = applyOperation((current) => setEventDuration(current, activeNote.event.id, duration));
-      if (updated) setEntryDuration(value);
-      return;
-    }
     setEntryDuration(value);
     setNotice("Next note duration: " + entryDurationName(value) + ".");
   }
@@ -886,8 +883,13 @@ function Home() {
                             key={note.id}
                             className={"note-chip" + (selectedNoteId === note.id ? " selected" : "")}
                             onClick={() => {
+                              const location = findNote(score, note.id);
                               setSelectedNoteId(note.id);
                               setSelectedRestEventId("");
+                              if (location) {
+                                setEntryDuration(location.event.duration.num + "/" + location.event.duration.den);
+                                setEntryOctave(location.note.pitch.octave);
+                              }
                             }}
                           >
                             <span>{formatPitch(note.pitch)}</span>
