@@ -71,6 +71,8 @@ function Home() {
     () => (part ? stringsInDisplayOrder(part.instrument) : []),
     [part],
   );
+  const voiceCount = part?.measures[0]?.voices.length ?? 0;
+  const safeVoiceIndex = Math.min(activeVoiceIndex, Math.max(0, voiceCount - 1));
   const selectedLocation = selectedNoteId ? findNote(score, selectedNoteId) : null;
   const selectedNote = selectedLocation?.note ?? null;
   const selectedRestLocation = selectedRestEventId ? findEvent(score, selectedRestEventId) : null;
@@ -162,10 +164,10 @@ function Home() {
 
   function handleRemoveVoice() {
     if (!part) return;
-    const updated = applyOperation((current) => removeVoice(current, part.id, activeVoiceIndex));
+    const updated = applyOperation((current) => removeVoice(current, part.id, safeVoiceIndex));
     if (!updated) return;
     const nextPart = updated.parts.find((item) => item.id === part.id);
-    if (nextPart) focusVoice(nextPart, Math.min(activeVoiceIndex, (nextPart.measures[0]?.voices.length ?? 1) - 1));
+    if (nextPart) focusVoice(nextPart, Math.min(safeVoiceIndex, (nextPart.measures[0]?.voices.length ?? 1) - 1));
   }
 
   function commitPartName() {
@@ -559,14 +561,14 @@ function Home() {
           <div className="note-lane">
             <div className="note-lane-heading">
               <div>
-                <span className="section-kicker">VOICE {activeVoiceIndex + 1} / NOTE EVENTS</span>
+                <span className="section-kicker">VOICE {safeVoiceIndex + 1} / NOTE EVENTS</span>
                 <strong>Independent rhythmic stream</strong>
               </div>
               <div className="voice-controls">
                 <select
                   className="voice-select"
                   aria-label="Active voice"
-                  value={activeVoiceIndex}
+                  value={safeVoiceIndex}
                   onChange={(event) => focusVoice(part, Number(event.currentTarget.value))}
                 >
                   {part.measures[0]?.voices.map((_, index) => (
@@ -588,7 +590,7 @@ function Home() {
             </div>
             <div className="note-lane-scroll">
               {part.measures.map((measure, measureIndex) => {
-                const voice = measure.voices[activeVoiceIndex];
+                const voice = measure.voices[safeVoiceIndex];
                 return (
                   <div className="measure-lane" key={measure.id}>
                     <span className="measure-label">BAR {String(measureIndex + 1).padStart(2, "0")}</span>
