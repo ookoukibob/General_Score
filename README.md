@@ -1,5 +1,8 @@
 # General Score
 
+[![CI](https://github.com/ookoukibob/General_Score/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ookoukibob/General_Score/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
 General Score (GS) is an early-stage interactive score editor and open music-representation project. Its goal is to maintain one canonical musical model and project it into staff notation, numbered notation (jianpu), and tablature.
 
 ## Current capabilities
@@ -34,3 +37,7 @@ The canonical core is exported from `src/gs/index.ts`. Project-specific engineer
 ## Configuration and security
 
 Authentication is disabled by default. Runtime credentials, database URLs, and provider secrets must be supplied through server-side environment variables; never commit them to the repository. The public configuration under `config/` contains non-secret feature flags only.
+
+## License
+
+This project is licensed under the [MIT License](LICENSE).
