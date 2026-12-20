@@ -5,6 +5,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -115,7 +116,7 @@ test("a staged file on another filesystem is refused, not copied", () => {
   };
 
   assert.throws(() => handOver(staged, target, { rename: crossDevice }), {
-    message: /stage under \/workspace\/\.grok\//,
+    message: /stage under \/workspace\/.staging\//,
   });
   // Copying would have had to stage its own temp inside public/, which is the
   // one place stagingError refuses.
